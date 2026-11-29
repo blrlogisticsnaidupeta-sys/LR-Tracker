@@ -5,293 +5,67 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>BLR Logistics · LR Traffic Control</title>
   <script src="https://cdn.tailwindcss.com"></script>
-</head>
-<body class="bg-slate-50 text-slate-800 min-h-screen">
-  <div class="max-w-7xl mx-auto px-4 py-8">
-    <!-- Header -->
-    <div class="flex flex-col md:flex-row md:items-center md:justify-between mb-6 gap-4">
-      <div>
-        <h1 class="text-2xl font-bold text-slate-900">BLR Logistics · LR Traffic Control</h1>
-        <p class="text-sm text-slate-500">Add a new LR or click any existing LR below to update its status, dates, or financials.</p>
-      </div>
-      <button onclick="resetForm()" class="self-start px-4 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 text-sm font-medium rounded-lg">
-        + Clear / New LR
-      </button>
-    </div>
-
-    <!-- Alert Banner -->
-    <div id="alertBox" class="hidden mb-6 p-4 rounded-lg text-sm font-medium"></div>
-
-    <!-- Entry / Update Form -->
-    <form id="lrForm" class="bg-white shadow-sm border border-slate-200 rounded-xl p-6 mb-8">
-      <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-        <!-- Core Tracking -->
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">LR Number *</label>
-          <input type="text" name="lr_number" required placeholder="BLR-2026-1007"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm focus:ring-2 focus:ring-blue-500 outline-none" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Current Status *</label>
-          <select name="current_status" class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm bg-white">
-            <option value="In Transit">In Transit</option>
-            <option value="Delivered">Delivered</option>
-            <option value="Delayed">Delayed</option>
-            <option value="Pending Dispatch">Pending Dispatch</option>
-            <option value="Cancelled">Cancelled</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Owner</label>
-          <input type="text" name="owner" placeholder="Assigned person"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">POD Status</label>
-          <select name="pod_status" class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm bg-white">
-            <option value="Pending">Pending</option>
-            <option value="Received">Received</option>
-            <option value="Disputed">Disputed</option>
-            <option value="Not Applicable">Not Applicable</option>
-          </select>
-        </div>
-
-        <!-- Route & Dates -->
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Origin</label>
-          <input type="text" name="origin" placeholder="e.g. Naidupeta"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Destination</label>
-          <input type="text" name="destination" placeholder="e.g. Pune"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">LR Date</label>
-          <input type="date" name="lr_date"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">ETA Date</label>
-          <input type="date" name="eta_date"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Dispatch Date</label>
-          <input type="date" name="dispatch_date"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Actual Delivery Date</label>
-          <input type="date" name="actual_delivery_date"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Consignor</label>
-          <input type="text" name="consignor" placeholder="e.g. Greenlam Ltd"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Consignee</label>
-          <input type="text" name="consignee" placeholder="e.g. Wakefit"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-
-        <!-- Vehicle & Cargo -->
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Load Type</label>
-          <select name="load_type" class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm bg-white">
-            <option value="FTL">FTL</option>
-            <option value="PTL">PTL</option>
-            <option value="Container">Container</option>
-          </select>
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Vehicle No.</label>
-          <input type="text" name="vehicle_no" placeholder="AP39WB1796"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm uppercase" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Driver Name</label>
-          <input type="text" name="driver_name"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Driver Mobile</label>
-          <input type="text" name="driver_mobile"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Material / Goods</label>
-          <input type="text" name="material_goods" placeholder="e.g. Particle Board"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Weight (kg)</label>
-          <input type="number" step="any" name="weight_kg"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">E-Way Bill No.</label>
-          <input type="text" name="eway_bill_no"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Freight Amount (₹)</label>
-          <input type="number" step="any" name="freight_amount"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-
-        <!-- Financials & Remarks -->
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Booking Amount (₹)</label>
-          <input type="number" step="any" name="booking_amount"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Advance (₹)</label>
-          <input type="number" step="any" name="advance_amount"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-        <div class="sm:col-span-2">
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Remarks</label>
-          <input type="text" name="remarks" placeholder="Any notes or updates..."
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
-        </div>
-      </div>
-
-      <div class="mt-6 flex items-center justify-end gap-3">
-        <button type="submit" id="submitBtn"
-          class="px-6 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold rounded-lg shadow-sm transition">
-          Save to Google Sheet
-        </button>
-      </div>
-    </form>
-
-    <!-- Live Sheet Data Table -->
-    <div class="bg-white shadow-sm border border-slate-200 rounded-xl overflow-hidden">
-      <div class="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-        <h2 class="font-semibold text-slate-800">Current Sheet Records</h2>
-        <button onclick="loadRecords()" class="text-xs font-medium text-blue-600 hover:underline">Refresh</button>
-      </div>
-      <div class="overflow-x-auto">
-        <table class="min-w-full text-sm text-left">
-          <thead class="bg-slate-100 text-slate-600 text-xs uppercase">
-            <tr>
-              <th class="px-4 py-3">LR Number</th>
-              <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3">Route</th>
-              <th class="px-4 py-3">Consignee</th>
-              <th class="px-4 py-3">Vehicle</th>
-              <th class="px-4 py-3">Needs Review</th>
-              <th class="px-4 py-3">SLA</th>
-              <th class="px-4 py-3">Balance (₹)</th>
-              <th class="px-4 py-3">Action</th>
-            </tr>
-          </thead>
-          <tbody id="recordsBody" class="divide-y divide-slate-200">
-            <tr><td colspan="9" class="px-4 py-6 text-center text-slate-400">Loading Google Sheet data...</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-  </div>
-
   <script>
-    let allRecords = [];
-
-    function showAlert(msg, isError = false) {
-      const box = document.getElementById("alertBox");
-      box.textContent = msg;
-      box.className = `mb-6 p-4 rounded-lg text-sm font-medium ${
-        isError ? "bg-red-50 text-red-700 border border-red-200" : "bg-emerald-50 text-emerald-700 border border-emerald-200"
-      }`;
-      box.classList.remove("hidden");
-    }
-
-    function resetForm() {
-      document.getElementById("lrForm").reset();
-      document.getElementById("alertBox").classList.add("hidden");
-    }
-
-    function editRecord(lrNumber) {
-      const rec = allRecords.find(r => r.lr_number === lrNumber);
-      if (!rec) return;
-      const form = document.getElementById("lrForm");
-      Object.keys(rec).forEach(key => {
-        if (form.elements[key]) {
-          form.elements[key].value = rec[key] || "";
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              900: "#0f172a",
+              800: "#1e293b",
+              accent: "#d97706",
+              accentHover: "#b45309",
+            }
+          }
         }
-      });
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      showAlert(`Loaded ${lrNumber} (Row ${rec.row_num}) for editing.`);
-    }
-
-    async function loadRecords() {
-      const tbody = document.getElementById("recordsBody");
-      try {
-        const res = await fetch("/api/lrs");
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Failed to load sheet");
-        allRecords = data.records || [];
-
-        if (allRecords.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-6 text-center text-slate-400">No LR records found.</td></tr>`;
-          return;
-        }
-
-        tbody.innerHTML = allRecords.map(r => `
-          <tr class="hover:bg-slate-50">
-            <td class="px-4 py-3 font-medium text-slate-900">${r.lr_number}</td>
-            <td class="px-4 py-3">${r.current_status}</td>
-            <td class="px-4 py-3">${r.origin} → ${r.destination}</td>
-            <td class="px-4 py-3">${r.consignee}</td>
-            <td class="px-4 py-3">${r.vehicle_no}</td>
-            <td class="px-4 py-3 text-amber-700 font-medium">${r.needs_review || "—"}</td>
-            <td class="px-4 py-3">${r.sla_status || "—"}</td>
-            <td class="px-4 py-3">${r.balance_amount || "—"}</td>
-            <td class="px-4 py-3">
-              <button onclick="editRecord('${r.lr_number}')" class="text-blue-600 hover:underline font-medium">Edit</button>
-            </td>
-          </tr>
-        `).join("");
-      } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="9" class="px-4 py-6 text-center text-red-500">${err.message}</td></tr>`;
       }
-    }
-
-    document.getElementById("lrForm").addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const btn = document.getElementById("submitBtn");
-      btn.disabled = true;
-      btn.textContent = "Saving...";
-
-      const formData = new FormData(e.target);
-      const payload = Object.fromEntries(formData.entries());
-
-      try {
-        const res = await fetch("/api/lrs", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-        });
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.detail || "Save failed");
-
-        showAlert(`Success! LR ${data.lr_number} was ${data.action} at Row ${data.row}.`);
-        await loadRecords();
-      } catch (err) {
-        showAlert(err.message, true);
-      } finally {
-        btn.disabled = false;
-        btn.textContent = "Save to Google Sheet";
-      }
-    });
-
-    loadRecords();
+    };
   </script>
-</body>
-</html>
+</head>
+<body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
+
+  {% if not role %}
+  <!-- LOGIN SCREEN WITH LOGISTICS SHOWCASE -->
+  <div class="min-h-screen grid grid-cols-1 lg:grid-cols-12">
+    <!-- Left Visual Showcase -->
+    <div class="hidden lg:flex lg:col-span-7 relative bg-brand-900 text-white flex-col justify-between p-10 overflow-hidden">
+      <img
+        src="https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?auto=format&fit=crop&w=1400&q=80"
+        alt="Freight containers and logistics yard"
+        onerror="this.style.display='none'"
+        class="absolute inset-0 w-full h-full object-cover opacity-35"
+      />
+      <div class="relative z-10 flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-amber-500 flex items-center justify-center font-extrabold text-slate-950 shadow">
+          BLR
+        </div>
+        <div>
+          <p class="text-xs uppercase tracking-widest text-amber-400 font-semibold">Freight & Fleet Desk</p>
+          <p class="font-bold text-lg leading-tight">BLR Logistics · Naidupeta & South-West Corridors</p>
+        </div>
+      </div>
+
+      <div class="relative z-10 max-w-xl space-y-4 my-auto">
+        <span class="inline-block px-3 py-1 rounded-full bg-amber-500/20 border border-amber-400/40 text-amber-300 text-xs font-semibold">
+          Real-Time LR & POD Visibility
+        </span>
+        <h2 class="text-4xl font-extrabold leading-tight">
+          Every Lorry Receipt. Every Mile. Synced to Your Sheet.
+        </h2>
+        <p class="text-slate-300 text-sm leading-relaxed">
+          Track FTL dispatches, monitor ETAs and transit days across key routes, verify POD status, and keep consignee billing aligned without manual spreadsheet errors.
+        </p>
+      </div>
+
+      <div class="relative z-10 grid grid-cols-3 gap-4 pt-6 border-t border-white/15 text-xs">
+        <div>
+          <p class="text-amber-400 font-bold text-sm">FTL & Linehaul</p>
+          <p class="text-slate-300 mt-0.5">Naidupeta · Hosur · Pune · Vadodara</p>
+        </div>
+        <div>
+          <p class="text-amber-400 font-bold text-sm">Auto SLA & Transit</p>
+          <p class="text-slate-300 mt-0.5">Formula-backed delay & balance checks</p>
+        </div>
+        <div>
+          <p class="text-amber-400 font-bold text-sm">Role-Based Access</p>
+          <p class="text-slate-300 mt-0.5">Admin edit & Visitor read-only views

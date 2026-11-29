@@ -1,11 +1,13 @@
 import os
 import json
+import secrets
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import HTMLResponse
+from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
+from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from google.oauth2.credentials import Credentials
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
@@ -17,14 +19,29 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 SHEET_NAME = "LR Traffic Tracker"
+COOKIE_NAME = "blr_session"
+SESSION_MAX_AGE = 60 * 60 * 24 * 7  # 7 days
+
+
+def get_serializer() -> URLSafeTimedSerializer:
+    secret = os.getenv("SESSION_SECRET", "change-me-in-vercel-env")
+    return URLSafeTimedSerializer(secret)
+
+
+def get_current_user(request: Request) -> Optional[dict]:
+    token = request.cookies.get(COOKIE_NAME)
+    if not token:
+        return None
+    try:
+        data = get_serializer().loads(token, max_age=SESSION_MAX_AGE)
+        if data.get("role") in ("admin", "visitor"):
+            return data
+    except (BadSignature, SignatureExpired):
+        return None
+    return None
 
 
 def get_sheets_service():
-    """
-    Supports two auth modes via Vercel Environment Variables:
-    1. OAuth2 Refresh Token (if you configured OAuth Client ID & Secret)
-    2. Service Account JSON (recommended for server-to-server)
-    """
     if os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON"):
         info = json.loads(os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON"))
         creds = service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
@@ -41,6 +58,11 @@ def get_sheets_service():
         raise RuntimeError("Missing Google credentials in environment variables.")
 
     return build("sheets", "v4", credentials=creds)
+
+
+class LoginRequest(BaseModel):
+    username: str
+    password: str
 
 
 class LRRecord(BaseModel):
@@ -70,7 +92,6 @@ class LRRecord(BaseModel):
 
 
 def build_row_formulas(row_num: int):
-    """Exact formulas from your spreadsheet for columns H, U, V, and Z."""
     h_formula = (
         f'=IF(A{row_num}="","",IF(COUNTIF($A$10:$A$509,A{row_num})>1,"Duplicate LR",'
         f'IF(B{row_num}="Cancelled","",IF(B{row_num}="","Set status",'
@@ -110,14 +131,61 @@ def to_number_or_str(val: Optional[str]):
         return val.strip()
 
 
+@app.post("/api/login")
+async def login(creds: LoginRequest):
+    admin_user = os.getenv("ADMIN_USER", "admin")
+    admin_pass = os.getenv("ADMIN_PASS", "")
+    visitor_user = os.getenv("VISITOR_USER", "visitor")
+    visitor_pass = os.getenv("VISITOR_PASS", "")
+
+    role = None
+    if admin_pass and secrets.compare_digest(creds.username.strip(), admin_user) and secrets.compare_digest(creds.password, admin_pass):
+        role = "admin"
+    elif visitor_pass and secrets.compare_digest(creds.username.strip(), visitor_user) and secrets.compare_digest(creds.password, visitor_pass):
+        role = "visitor"
+
+    if not role:
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+
+    token = get_serializer().dumps({"username": creds.username.strip(), "role": role})
+    response = JSONResponse({"status": "success", "role": role})
+    response.set_cookie(
+        key=COOKIE_NAME,
+        value=token,
+        max_age=SESSION_MAX_AGE,
+        httponly=True,
+        secure=True,
+        samesite="lax",
+    )
+    return response
+
+
+@app.post("/api/logout")
+async def logout():
+    response = JSONResponse({"status": "success"})
+    response.delete_cookie(COOKIE_NAME)
+    return response
+
+
 @app.get("/", response_class=HTMLResponse)
 async def serve_ui(request: Request):
-    return templates.TemplateResponse("index.html", {"request": request})
+    user = get_current_user(request)
+    return templates.TemplateResponse(
+        "index.html",
+        {
+            "request": request,
+            "role": user["role"] if user else "",
+            "username": user["username"] if user else "",
+        },
+    )
 
 
 @app.get("/api/lrs")
-async def list_lrs():
-    """Fetches existing LR rows (Row 10 onwards) to populate the UI table & allow editing."""
+async def list_lrs(request: Request):
+    user = get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+
     spreadsheet_id = os.getenv("SPREADSHEET_ID")
     if not spreadsheet_id:
         raise HTTPException(status_code=500, detail="SPREADSHEET_ID not configured.")
@@ -135,7 +203,6 @@ async def list_lrs():
         for idx, row in enumerate(rows, start=10):
             if not row or not row[0].strip():
                 continue
-            # Pad row to 27 columns (A through AA)
             padded = row + [""] * (27 - len(row))
             records.append({
                 "row_num": idx,
@@ -167,17 +234,19 @@ async def list_lrs():
                 "balance_amount": padded[25],
                 "remarks": padded[26],
             })
-        return {"records": records}
+        return {"records": records, "role": user["role"]}
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/api/lrs")
-async def upsert_lr(record: LRRecord):
-    """
-    If LR Number exists in A10:A509, updates that row.
-    Otherwise, writes into the next empty row in A10:A509 while preserving formulas.
-    """
+async def upsert_lr(record: LRRecord, request: Request):
+    user = get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Read-only visitor account cannot edit or add records.")
+
     spreadsheet_id = os.getenv("SPREADSHEET_ID")
     if not spreadsheet_id:
         raise HTTPException(status_code=500, detail="SPREADSHEET_ID not configured.")
@@ -195,7 +264,6 @@ async def upsert_lr(record: LRRecord):
         target_row = None
         action = "created"
 
-        # Check if LR Number already exists (update mode) or find first blank row (insert mode)
         for i in range(500):
             cell_val = col_a[i][0].strip() if (i < len(col_a) and col_a[i]) else ""
             if cell_val.lower() == record.lr_number.strip().lower():
@@ -211,39 +279,39 @@ async def upsert_lr(record: LRRecord):
         h_formula, u_formula, v_formula, z_formula = build_row_formulas(target_row)
 
         row_values = [
-            record.lr_number.strip(),                     # A: LR Number
-            record.current_status,                        # B: Current Status
-            record.owner,                                 # C: Owner
-            record.origin,                                # D: Origin
-            record.destination,                           # E: Destination
-            record.eta_date,                              # F: ETA Date
-            record.pod_status,                            # G: POD Status
-            h_formula,                                    # H: Needs Review (Formula)
-            record.lr_date,                               # I: LR Date
-            record.consignor,                             # J: Consignor
-            record.consignee,                             # K: Consignee
-            record.load_type,                             # L: Load Type
-            record.vehicle_no,                            # M: Vehicle No.
-            record.driver_name,                           # N: Driver Name
-            record.driver_mobile,                         # O: Driver Mobile
-            record.material_goods,                        # P: Material / Goods
-            to_number_or_str(record.weight_kg),           # Q: Weight (kg)
-            record.eway_bill_no,                          # R: E-Way Bill No.
-            record.dispatch_date,                         # S: Dispatch Date
-            record.actual_delivery_date,                  # T: Actual Delivery Date
-            u_formula,                                    # U: Transit Days (Formula)
-            v_formula,                                    # V: SLA / Delay Status (Formula)
-            to_number_or_str(record.freight_amount),      # W: Freight Amount (₹)
-            to_number_or_str(record.booking_amount),      # X: Booking Amount (₹)
-            to_number_or_str(record.advance_amount),      # Y: Advance (₹)
-            z_formula,                                    # Z: Balance (₹) (Formula)
-            record.remarks,                               # AA: Remarks
+            record.lr_number.strip(),
+            record.current_status,
+            record.owner,
+            record.origin,
+            record.destination,
+            record.eta_date,
+            record.pod_status,
+            h_formula,
+            record.lr_date,
+            record.consignor,
+            record.consignee,
+            record.load_type,
+            record.vehicle_no,
+            record.driver_name,
+            record.driver_mobile,
+            record.material_goods,
+            to_number_or_str(record.weight_kg),
+            record.eway_bill_no,
+            record.dispatch_date,
+            record.actual_delivery_date,
+            u_formula,
+            v_formula,
+            to_number_or_str(record.freight_amount),
+            to_number_or_str(record.booking_amount),
+            to_number_or_str(record.advance_amount),
+            z_formula,
+            record.remarks,
         ]
 
         service.spreadsheets().values().update(
             spreadsheetId=spreadsheet_id,
             range=f"'{SHEET_NAME}'!A{target_row}:AA{target_row}",
-            valueInputOption="USER_ENTERED",  # Ensures dates & formulas parse properly
+            valueInputOption="USER_ENTERED",
             body={"values": [row_values]},
         ).execute()
 
