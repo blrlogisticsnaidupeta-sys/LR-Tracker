@@ -390,19 +390,70 @@
           Refresh Data
         </button>
       </div>
+      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/50">
+        <div class="flex items-center justify-between gap-3">
+          <p id="filterSummary" role="status" aria-live="polite" class="text-xs text-slate-500">Loading records...</p>
+          <button id="clearFilters" type="button" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Clear filters</button>
+        </div>
+      </div>
       <div class="overflow-x-auto">
         <table class="min-w-full text-sm text-left">
           <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] uppercase tracking-wider">
             <tr>
-              <th class="px-4 py-3">LR Number</th>
-              <th class="px-4 py-3">Status</th>
-              <th class="px-4 py-3">Route</th>
-              <th class="px-4 py-3">Consignee</th>
-              <th class="px-4 py-3">Vehicle</th>
-              <th class="px-4 py-3">ETA / Delivery</th>
-              <th class="px-4 py-3">Needs Review</th>
-              <th class="px-4 py-3">SLA</th>
-              <th class="px-4 py-3">Balance (₹)</th>
+              <th scope="col" class="px-4 py-3">
+                <label for="filter-lr_number" class="block mb-2">LR Number</label>
+                <select id="filter-lr_number" aria-label="Filter LR Number" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select>
+              </th>
+              <th scope="col" class="px-4 py-3">
+                <label for="filter-current_status" class="block mb-2">Status</label>
+                <select id="filter-current_status" aria-label="Filter Status" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select>
+              </th>
+              <th scope="col" class="px-4 py-3">
+                <label for="filter-route" class="block mb-2">Route</label>
+                <select id="filter-route" aria-label="Filter Route" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select>
+              </th>
+              <th scope="col" class="px-4 py-3">
+                <label for="filter-consignee" class="block mb-2">Consignee</label>
+                <select id="filter-consignee" aria-label="Filter Consignee" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select>
+              </th>
+              <th scope="col" class="px-4 py-3">
+                <label for="filter-vehicle_no" class="block mb-2">Vehicle</label>
+                <select id="filter-vehicle_no" aria-label="Filter Vehicle" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select>
+              </th>
+              <th scope="col" class="px-4 py-3">
+                <label for="filter-date" class="block mb-2">ETA / Delivery</label>
+                <select id="filter-date" aria-label="Filter ETA / Delivery" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select>
+              </th>
+              <th scope="col" class="px-4 py-3">
+                <label for="filter-needs_review" class="block mb-2">Needs Review</label>
+                <select id="filter-needs_review" aria-label="Filter Needs Review" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select>
+              </th>
+              <th scope="col" class="px-4 py-3">
+                <label for="filter-sla_status" class="block mb-2">SLA</label>
+                <select id="filter-sla_status" aria-label="Filter SLA" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select>
+              </th>
+              <th scope="col" class="px-4 py-3">
+                <label for="filter-balance_amount" class="block mb-2">Balance (₹)</label>
+                <select id="filter-balance_amount" aria-label="Filter Balance (₹)" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select>
+              </th>
               {% if role == 'admin' %}
               <th class="px-4 py-3">Action</th>
               {% endif %}
@@ -485,6 +536,48 @@
     const USER_ROLE = "{{ role }}";
     let allRecords = [];
 
+    // Match the values displayed in each ledger column, including delivery's ETA fallback.
+    const filterFields = [
+      ["lr_number", "LR Number", r => r.lr_number],
+      ["current_status", "Status", r => r.current_status],
+      ["route", "Route", r => `${r.origin || ""} → ${r.destination || ""}`],
+      ["consignee", "Consignee", r => r.consignee],
+      ["vehicle_no", "Vehicle", r => r.vehicle_no],
+      ["date", "ETA / Delivery", r => r.actual_delivery_date || r.eta_date],
+      ["needs_review", "Needs Review", r => r.needs_review],
+      ["sla_status", "SLA", r => r.sla_status],
+      ["balance_amount", "Balance (₹)", r => r.balance_amount],
+    ];
+    const displayFilterValue = value => String(value ?? "").trim() || "—";
+    function populateFilters() {
+      filterFields.forEach(([key, , value]) => {
+        const select = document.getElementById(`filter-${key}`);
+        const selected = select.value;
+        const values = [...new Set(allRecords.map(record => displayFilterValue(value(record))))]
+          .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+        // Keep an active selection even if a refresh removes its last matching row.
+        if (selected && !values.includes(selected)) values.push(selected);
+        select.replaceChildren(new Option("All values", ""));
+        values.forEach(value => select.add(new Option(value, value)));
+        select.value = selected;
+      });
+    }
+    filterFields.forEach(([key]) => {
+      document.getElementById(`filter-${key}`).addEventListener("change", renderRecords);
+    });
+    function filterRecords(records) {
+      const filters = filterFields.map(([key, , value]) => [
+        document.getElementById(`filter-${key}`).value, value
+      ]);
+      return records.filter(record => filters.every(([query, value]) =>
+        !query || displayFilterValue(value(record)) === query
+      ));
+    }
+    document.getElementById("clearFilters").addEventListener("click", () => {
+      filterFields.forEach(([key]) => { document.getElementById(`filter-${key}`).value = ""; });
+      renderRecords();
+    });
+
     async function logout() {
       await fetch("/api/logout", { method: "POST" });
       window.location.reload();
@@ -554,13 +647,25 @@
         if (!res.ok) throw new Error(data.detail || "Failed to load sheet");
         allRecords = data.records || [];
         updateKPIs(allRecords);
+        populateFilters();
 
-        if (allRecords.length === 0) {
-          tbody.innerHTML = `<tr><td colspan="${colSpan}" class="px-4 py-8 text-center text-slate-400">No LR records found.</td></tr>`;
-          return;
-        }
+        renderRecords();
+      } catch (err) {
+        document.getElementById("filterSummary").textContent = "Unable to load records.";
+        tbody.textContent = err.message;
+      }
+    }
 
-        tbody.innerHTML = allRecords.map(r => `
+    function renderRecords() {
+      const tbody = document.getElementById("recordsBody");
+      const colSpan = USER_ROLE === "admin" ? 10 : 9;
+      const records = filterRecords(allRecords);
+      document.getElementById("filterSummary").textContent = `Showing ${records.length} of ${allRecords.length} records`;
+      if (!records.length) {
+        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="px-4 py-8 text-center text-slate-400">${allRecords.length ? "No records match your filters." : "No LR records found."}</td></tr>`;
+        return;
+      }
+        tbody.innerHTML = records.map(r => `
           <tr class="hover:bg-amber-50/40 transition">
             <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">${r.lr_number}</td>
             <td class="px-4 py-3 whitespace-nowrap">${statusBadge(r.current_status)}</td>
@@ -570,7 +675,7 @@
             <td class="px-4 py-3 text-xs text-slate-600 whitespace-nowrap">${r.actual_delivery_date || r.eta_date || "—"}</td>
             <td class="px-4 py-3 text-xs font-semibold text-rose-700 whitespace-nowrap">${r.needs_review || "—"}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${r.sla_status || "—"}</td>
-            <td class="px-4 py-3 font-medium whitespace-nowrap">${r.balance_amount || "—"}</td>
+            <td class="px-4 py-3 font-medium whitespace-nowrap">${r.balance_amount ?? "—"}</td>
             ${USER_ROLE === "admin" ? `
             <td class="px-4 py-3 whitespace-nowrap">
               <button onclick="editRecord('${r.lr_number}')" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-amber-100 text-slate-800 hover:text-amber-900 text-xs font-semibold transition">
@@ -579,9 +684,6 @@
             </td>` : ""}
           </tr>
         `).join("");
-      } catch (err) {
-        tbody.innerHTML = `<tr><td colspan="${colSpan}" class="px-4 py-8 text-center text-red-500">${err.message}</td></tr>`;
-      }
     }
 
     const lrForm = document.getElementById("lrForm");
