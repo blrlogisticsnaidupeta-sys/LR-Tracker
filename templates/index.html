@@ -365,10 +365,24 @@
         </div>
         <input type="hidden" name="lr_image" value="" />
         <div class="sm:col-span-2">
-          <label class="block text-xs font-semibold text-slate-600 mb-1">Attach image (optional)</label>
-          <input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"
-            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold" />
-          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. The Vercel Blob URL will be saved in LRImage.</p>
+          <label for="image" class="block text-xs font-semibold text-slate-600 mb-1">LR image (optional)</label>
+          <input id="image" type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
+          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AB.</p>
+        </div>
+        <input type="hidden" name="rc_book_image" value="" />
+        <div class="sm:col-span-2">
+          <label for="rc_book_file" class="block text-xs font-semibold text-slate-600 mb-1">RC book of Vehicle (optional)</label>
+          <input id="rc_book_file" type="file" name="rc_book_file" accept="image/jpeg,image/png,image/webp,image/gif"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
+          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AC.</p>
+        </div>
+        <input type="hidden" name="pan_card_image" value="" />
+        <div class="sm:col-span-2">
+          <label for="pan_card_file" class="block text-xs font-semibold text-slate-600 mb-1">PAN card (optional)</label>
+          <input id="pan_card_file" type="file" name="pan_card_file" accept="image/jpeg,image/png,image/webp,image/gif"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
+          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AD.</p>
         </div>
       </div>
 
@@ -462,13 +476,15 @@
                 </select>
               </th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">LR Image</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">RC Book</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">PAN Card</th>
               {% if role == 'admin' %}
               <th class="px-4 py-3">Action</th>
               {% endif %}
             </tr>
           </thead>
           <tbody id="recordsBody" class="divide-y divide-slate-100">
-            <tr><td colspan="{{ 11 if role == 'admin' else 10 }}" class="px-4 py-8 text-center text-slate-400">Loading Google Sheet data...</td></tr>
+            <tr><td colspan="{{ 13 if role == 'admin' else 12 }}" class="px-4 py-8 text-center text-slate-400">Loading Google Sheet data...</td></tr>
           </tbody>
         </table>
       </div>
@@ -613,6 +629,7 @@
       const rec = allRecords.find(r => r.lr_number === lrNumber);
       if (!rec) return;
       const form = document.getElementById("lrForm");
+      form.querySelectorAll('input[type="file"]').forEach(input => { input.value = ""; });
       Object.keys(rec).forEach(key => {
         if (form.elements[key]) {
           form.elements[key].value = rec[key] || "";
@@ -656,7 +673,7 @@
 
     async function loadRecords() {
       const tbody = document.getElementById("recordsBody");
-      const colSpan = USER_ROLE === "admin" ? 11 : 10;
+      const colSpan = USER_ROLE === "admin" ? 13 : 12;
       try {
         const res = await fetch("/api/lrs");
         if (res.status === 401) {
@@ -678,7 +695,7 @@
 
     function renderRecords() {
       const tbody = document.getElementById("recordsBody");
-      const colSpan = USER_ROLE === "admin" ? 11 : 10;
+      const colSpan = USER_ROLE === "admin" ? 13 : 12;
       const records = filterRecords(allRecords);
       document.getElementById("filterSummary").textContent = `Showing ${records.length} of ${allRecords.length} records`;
       if (!records.length) {
@@ -697,6 +714,8 @@
             <td class="px-4 py-3 text-xs whitespace-nowrap">${r.sla_status || "—"}</td>
             <td class="px-4 py-3 font-medium whitespace-nowrap">${r.balance_amount ?? "—"}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.lr_image)}</td>
+            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.rc_book_image)}</td>
+            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.pan_card_image)}</td>
             ${USER_ROLE === "admin" ? `
             <td class="px-4 py-3 whitespace-nowrap">
               <button onclick="editRecord('${r.lr_number}')" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-amber-100 text-slate-800 hover:text-amber-900 text-xs font-semibold transition">
@@ -717,13 +736,20 @@
 
         const formData = new FormData(e.target);
         const payload = Object.fromEntries(formData.entries());
-        const image = formData.get("image");
-        delete payload.image;
+        const attachments = [
+          ["image", "lr_image", "LR image"],
+          ["rc_book_file", "rc_book_image", "RC book"],
+          ["pan_card_file", "pan_card_image", "PAN card"],
+        ];
+        attachments.forEach(([file]) => { delete payload[file]; });
         let uploadedImageUrl = "";
 
         try {
-          if (image && image.size) {
-            btn.textContent = "Uploading image...";
+          for (const [file, field, label] of attachments) {
+            const image = formData.get(file);
+            if (!image || !image.size) continue;
+            if (image.size > 4 * 1024 * 1024) throw new Error(`${label} must be no larger than 4 MB.`);
+            btn.textContent = `Uploading ${label}...`;
             const uploadData = new FormData();
             uploadData.append("lr_number", payload.lr_number);
             uploadData.append("image", image);
@@ -731,8 +757,9 @@
             const uploadResult = await uploadRes.json();
             if (!uploadRes.ok) throw new Error(uploadResult.detail || "Image upload failed");
             uploadedImageUrl = uploadResult.url;
-            payload.lr_image = uploadedImageUrl;
-            lrForm.elements.lr_image.value = uploadedImageUrl;
+            payload[field] = uploadedImageUrl;
+            lrForm.elements[field].value = uploadedImageUrl;
+            lrForm.elements[file].value = "";
           }
 
           btn.textContent = "Saving...";
@@ -744,12 +771,12 @@
           const data = await res.json();
           if (!res.ok) throw new Error(data.detail || "Save failed");
 
-          const message = `Saved! LR ${data.lr_number} was ${data.action} at Row ${data.row}.${uploadedImageUrl ? " Image URL saved in LRImage." : ""}`;
+          const message = `Saved! LR ${data.lr_number} was ${data.action} at Row ${data.row}.${uploadedImageUrl ? " Attachment image URLs saved." : ""}`;
           showAlert(message);
           await loadRecords();
         } catch (err) {
           const message = uploadedImageUrl
-            ? `Image uploaded, but the LR record could not be saved: ${err.message}`
+            ? `Attachment uploaded, but the LR record could not be saved: ${err.message}`
             : err.message;
           showAlert(message, true);
         } finally {
