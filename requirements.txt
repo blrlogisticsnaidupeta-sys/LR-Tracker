@@ -6,3 +6,4 @@ google-auth==2.35.0
 google-auth-oauthlib==1.2.1
 python-dotenv==1.0.1
 python-multipart==0.0.20
+vercel-blob==0.5.0
