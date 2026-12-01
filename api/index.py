@@ -92,6 +92,7 @@ class LRRecord(BaseModel):
     booking_amount: Optional[str] = ""
     advance_amount: Optional[str] = ""
     remarks: Optional[str] = ""
+    lr_image: Optional[str] = ""
 
 
 def build_row_formulas(row_num: int):
@@ -198,7 +199,7 @@ async def list_lrs(request: Request):
         result = (
             service.spreadsheets()
             .values()
-            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AA509")
+            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AB509")
             .execute()
         )
         rows = result.get("values", [])
@@ -206,7 +207,7 @@ async def list_lrs(request: Request):
         for idx, row in enumerate(rows, start=10):
             if not row or not row[0].strip():
                 continue
-            padded = row + [""] * (27 - len(row))
+            padded = row[:28] + [""] * max(0, 28 - len(row))
             records.append({
                 "row_num": idx,
                 "lr_number": padded[0],
@@ -236,6 +237,7 @@ async def list_lrs(request: Request):
                 "advance_amount": padded[24],
                 "balance_amount": padded[25],
                 "remarks": padded[26],
+                "lr_image": padded[27],
             })
         return {"records": records, "role": user["role"]}
     except Exception as e:
@@ -309,11 +311,12 @@ async def upsert_lr(record: LRRecord, request: Request):
             to_number_or_str(record.advance_amount),
             z_formula,
             record.remarks,
+            record.lr_image,
         ]
 
         service.spreadsheets().values().update(
             spreadsheetId=spreadsheet_id,
-            range=f"'{SHEET_NAME}'!A{target_row}:AA{target_row}",
+            range=f"'{SHEET_NAME}'!A{target_row}:AB{target_row}",
             valueInputOption="USER_ENTERED",
             body={"values": [row_values]},
         ).execute()

@@ -363,11 +363,12 @@
           <input type="text" name="remarks" placeholder="Checkpoint notes, toll/border updates, or POD remarks..."
             class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
         </div>
+        <input type="hidden" name="lr_image" value="" />
         <div class="sm:col-span-2">
           <label class="block text-xs font-semibold text-slate-600 mb-1">Attach image (optional)</label>
           <input type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"
             class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm file:mr-3 file:rounded-md file:border-0 file:bg-slate-100 file:px-3 file:py-1.5 file:text-xs file:font-semibold" />
-          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. The Vercel Blob URL will be added to Remarks.</p>
+          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. The Vercel Blob URL will be saved in LRImage.</p>
         </div>
       </div>
 
@@ -641,11 +642,10 @@
       return `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">${s || "—"}</span>`;
     }
 
-    function lrImageLink(remarks) {
-      const match = String(remarks || "").match(/(?:^|\n)Image:\s*(https:\/\/[^\s]+)/i);
-      if (!match) return "—";
+    function lrImageLink(imageUrl) {
+      if (!imageUrl) return "—";
       try {
-        const url = new URL(match[1]);
+        const url = new URL(imageUrl);
         if (url.protocol !== "https:" || !url.hostname.endsWith(".public.blob.vercel-storage.com")) return "—";
         const safeUrl = url.href.replace(/&/g, "&amp;").replace(/\"/g, "&quot;");
         return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="text-amber-700 hover:text-amber-900 underline underline-offset-2">Open image</a>`;
@@ -696,7 +696,7 @@
             <td class="px-4 py-3 text-xs font-semibold text-rose-700 whitespace-nowrap">${r.needs_review || "—"}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${r.sla_status || "—"}</td>
             <td class="px-4 py-3 font-medium whitespace-nowrap">${r.balance_amount ?? "—"}</td>
-            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.remarks)}</td>
+            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.lr_image)}</td>
             ${USER_ROLE === "admin" ? `
             <td class="px-4 py-3 whitespace-nowrap">
               <button onclick="editRecord('${r.lr_number}')" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-amber-100 text-slate-800 hover:text-amber-900 text-xs font-semibold transition">
@@ -731,9 +731,8 @@
             const uploadResult = await uploadRes.json();
             if (!uploadRes.ok) throw new Error(uploadResult.detail || "Image upload failed");
             uploadedImageUrl = uploadResult.url;
-            payload.remarks = [payload.remarks?.trim(), `Image: ${uploadedImageUrl}`]
-              .filter(Boolean)
-              .join("\n");
+            payload.lr_image = uploadedImageUrl;
+            lrForm.elements.lr_image.value = uploadedImageUrl;
           }
 
           btn.textContent = "Saving...";
@@ -745,7 +744,7 @@
           const data = await res.json();
           if (!res.ok) throw new Error(data.detail || "Save failed");
 
-          const message = `Saved! LR ${data.lr_number} was ${data.action} at Row ${data.row}.${uploadedImageUrl ? " Image URL added to Remarks." : ""}`;
+          const message = `Saved! LR ${data.lr_number} was ${data.action} at Row ${data.row}.${uploadedImageUrl ? " Image URL saved in LRImage." : ""}`;
           showAlert(message);
           await loadRecords();
         } catch (err) {
