@@ -3,7 +3,7 @@ import json
 import secrets
 from pathlib import Path
 from typing import Optional
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
@@ -11,13 +11,18 @@ from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from google.oauth2.credentials import Credentials
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
+from googleapiclient.http import MediaIoBaseUpload
+from io import BytesIO
 
 app = FastAPI()
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
-SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
+SCOPES = [
+    "https://www.googleapis.com/auth/spreadsheets",
+    "https://www.googleapis.com/auth/drive.file",
+]
 SHEET_NAME = "LR Traffic Tracker"
 COOKIE_NAME = "blr_session"
 SESSION_MAX_AGE = 60 * 60 * 24 * 7  # 7 days
@@ -58,6 +63,25 @@ def get_sheets_service():
         raise RuntimeError("Missing Google credentials in environment variables.")
 
     return build("sheets", "v4", credentials=creds)
+
+
+def get_drive_service():
+    if os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON"):
+        info = json.loads(os.getenv("GOOGLE_SERVICE_ACCOUNT_JSON"))
+        creds = service_account.Credentials.from_service_account_info(info, scopes=SCOPES)
+    elif os.getenv("GOOGLE_REFRESH_TOKEN"):
+        creds = Credentials(
+            token=None,
+            refresh_token=os.getenv("GOOGLE_REFRESH_TOKEN"),
+            token_uri="https://oauth2.googleapis.com/token",
+            client_id=os.getenv("GOOGLE_CLIENT_ID"),
+            client_secret=os.getenv("GOOGLE_CLIENT_SECRET"),
+            scopes=SCOPES,
+        )
+    else:
+        raise RuntimeError("Missing Google credentials in environment variables.")
+
+    return build("drive", "v3", credentials=creds)
 
 
 class LoginRequest(BaseModel):
@@ -323,3 +347,41 @@ async def upsert_lr(record: LRRecord, request: Request):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/lrs/image")
+async def upload_lr_image(
+    request: Request,
+    lr_number: str = Form(...),
+    image: UploadFile = File(...),
+):
+    user = get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Read-only visitor account cannot upload images.")
+
+    folder_id = os.getenv("GOOGLE_DRIVE_FOLDER_ID")
+    if not folder_id:
+        raise HTTPException(status_code=500, detail="GOOGLE_DRIVE_FOLDER_ID not configured.")
+    if image.content_type not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
+        raise HTTPException(status_code=400, detail="Choose a JPEG, PNG, WebP, or GIF image.")
+
+    content = await image.read(10 * 1024 * 1024 + 1)
+    if not content or len(content) > 10 * 1024 * 1024:
+        raise HTTPException(status_code=400, detail="Image must be between 1 byte and 10 MB.")
+
+    try:
+        drive = get_drive_service()
+        created = drive.files().create(
+            body={
+                "name": f"{lr_number.strip()} - {Path(image.filename or 'image').name}",
+                "mimeType": image.content_type,
+                "parents": [folder_id],
+            },
+            media_body=MediaIoBaseUpload(BytesIO(content), mimetype=image.content_type),
+            fields="id, name, webViewLink",
+        ).execute()
+        return {"status": "success", "file": created}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Drive upload failed: {e}")
