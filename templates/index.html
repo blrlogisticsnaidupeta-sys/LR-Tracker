@@ -620,7 +620,14 @@
 
     function resetForm() {
       const form = document.getElementById("lrForm");
-      if (form) form.reset();
+      if (form) {
+        form.reset();
+        form.querySelectorAll("[data-existing-option]").forEach(option => option.remove());
+        form.querySelectorAll("[data-date-fallback]").forEach(field => {
+          field.type = "date";
+          delete field.dataset.dateFallback;
+        });
+      }
       document.getElementById("alertBox").classList.add("hidden");
     }
 
@@ -629,10 +636,27 @@
       const rec = allRecords.find(r => r.lr_number === lrNumber);
       if (!rec) return;
       const form = document.getElementById("lrForm");
-      form.querySelectorAll('input[type="file"]').forEach(input => { input.value = ""; });
-      Object.keys(rec).forEach(key => {
-        if (form.elements[key]) {
-          form.elements[key].value = rec[key] || "";
+      form.reset();
+      form.querySelectorAll("[data-existing-option]").forEach(option => option.remove());
+      Array.from(form.elements).forEach(field => {
+        if (!field.name || field.type === "file" || field.type === "submit" || field.type === "button") return;
+        const value = String(rec[field.name] ?? "");
+        // Keep blank and custom sheet values instead of selecting a new-record default.
+        if (field.tagName === "SELECT" && !Array.from(field.options).some(option => option.value === value)) {
+          const option = new Option(value || "(Blank)", value);
+          option.dataset.existingOption = "true";
+          field.add(option);
+        }
+        if (field.dataset.dateFallback) {
+          field.type = "date";
+          delete field.dataset.dateFallback;
+        }
+        field.value = value;
+        // Show unrecognized legacy date text rather than silently erasing it on save.
+        if (field.type === "date" && value && !field.value) {
+          field.type = "text";
+          field.dataset.dateFallback = "true";
+          field.value = value;
         }
       });
       window.scrollTo({ top: 0, behavior: "smooth" });

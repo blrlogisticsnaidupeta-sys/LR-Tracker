@@ -3,6 +3,7 @@ import json
 import secrets
 import re
 import uuid
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Optional
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -186,6 +187,22 @@ async def serve_ui(request: Request):
     )
 
 
+def sheet_date_for_form(value):
+    """Use ISO dates for HTML date inputs, including Sheets date serials."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        try:
+            return (datetime(1899, 12, 30) + timedelta(days=value)).strftime("%Y-%m-%d")
+        except (OverflowError, ValueError):
+            return str(value)
+    text = str(value or "").strip()
+    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%m-%Y", "%d.%m.%Y", "%d-%b-%Y", "%d %b %Y", "%m/%d/%Y"):
+        try:
+            return datetime.strptime(text, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+    return text
+
+
 @app.get("/api/lrs")
 async def list_lrs(request: Request):
     user = get_current_user(request)
@@ -201,15 +218,23 @@ async def list_lrs(request: Request):
         result = (
             service.spreadsheets()
             .values()
-            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AD509")
+            .get(
+                spreadsheetId=spreadsheet_id,
+                range=f"'{SHEET_NAME}'!A10:AD509",
+                valueRenderOption="UNFORMATTED_VALUE",
+                dateTimeRenderOption="SERIAL_NUMBER",
+            )
             .execute()
         )
         rows = result.get("values", [])
         records = []
         for idx, row in enumerate(rows, start=10):
-            if not row or not row[0].strip():
+            if not row or not str(row[0]).strip():
                 continue
             padded = row[:30] + [""] * max(0, 30 - len(row))
+            for column in (5, 8, 18, 19):
+                padded[column] = sheet_date_for_form(padded[column])
+            padded = [str(value) if value is not None else "" for value in padded]
             records.append({
                 "row_num": idx,
                 "lr_number": padded[0],
