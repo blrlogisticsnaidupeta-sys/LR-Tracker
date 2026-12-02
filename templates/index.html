@@ -623,12 +623,33 @@
       if (form) {
         form.reset();
         form.querySelectorAll("[data-existing-option]").forEach(option => option.remove());
-        form.querySelectorAll("[data-date-fallback]").forEach(field => {
-          field.type = "date";
+        form.querySelectorAll("[data-original-type], [data-date-fallback]").forEach(field => {
+          field.type = field.dataset.originalType || "date";
+          delete field.dataset.originalType;
           delete field.dataset.dateFallback;
         });
       }
       document.getElementById("alertBox").classList.add("hidden");
+    }
+
+    function editFieldValue(field, rawValue) {
+      const value = String(rawValue ?? "");
+      if (field.type === "number" || field.dataset.originalType === "number") {
+        // Sheets may contain formatted text even when unformatted values are requested.
+        const number = value.trim().replace(/[₹,\s]/g, "");
+        return number !== "" && Number.isFinite(Number(number)) ? String(Number(number)) : value;
+      }
+      if (field.type === "date" || field.dataset.dateFallback) {
+        const match = value.trim().match(/^(\d{1,2})-([A-Za-z]{3})-(\d{2}|\d{4})$/);
+        if (match) {
+          const month = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"].indexOf(match[2].toLowerCase());
+          if (month >= 0) {
+            const year = match[3].length === 2 ? `20${match[3]}` : match[3];
+            return `${year}-${String(month + 1).padStart(2, "0")}-${match[1].padStart(2, "0")}`;
+          }
+        }
+      }
+      return value;
     }
 
     function editRecord(lrNumber) {
@@ -640,22 +661,25 @@
       form.querySelectorAll("[data-existing-option]").forEach(option => option.remove());
       Array.from(form.elements).forEach(field => {
         if (!field.name || field.type === "file" || field.type === "submit" || field.type === "button") return;
-        const value = String(rec[field.name] ?? "");
+        const value = editFieldValue(field, rec[field.name]);
         // Keep blank and custom sheet values instead of selecting a new-record default.
         if (field.tagName === "SELECT" && !Array.from(field.options).some(option => option.value === value)) {
           const option = new Option(value || "(Blank)", value);
           option.dataset.existingOption = "true";
           field.add(option);
         }
-        if (field.dataset.dateFallback) {
-          field.type = "date";
+        if (field.dataset.originalType || field.dataset.dateFallback) {
+          field.type = field.dataset.originalType || "date";
+          delete field.dataset.originalType;
           delete field.dataset.dateFallback;
         }
         field.value = value;
         // Show unrecognized legacy date text rather than silently erasing it on save.
-        if (field.type === "date" && value && !field.value) {
+        if (["date", "number"].includes(field.type) && value && !field.value) {
+          const originalType = field.type;
           field.type = "text";
-          field.dataset.dateFallback = "true";
+          field.dataset.originalType = originalType;
+          field.dataset.dateFallback = originalType === "date" ? "true" : "";
           field.value = value;
         }
       });
