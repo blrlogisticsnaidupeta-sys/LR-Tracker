@@ -91,7 +91,7 @@
         <div class="mb-6">
           <p class="text-xs font-bold uppercase tracking-wider text-amber-600">Portal Sign In</p>
           <h1 class="text-2xl font-bold text-slate-900 mt-1">Welcome back</h1>
-          <p class="text-sm text-slate-500 mt-1">Sign in with your Admin or Visitor credentials.</p>
+          <p class="text-sm text-slate-500 mt-1">Sign in with your assigned username and password.</p>
         </div>
 
         <div id="loginError" class="hidden mb-4 p-3 rounded-lg bg-red-50 text-red-700 border border-red-200 text-sm"></div>
@@ -162,7 +162,11 @@
             <span class="font-bold text-base tracking-tight">LR Traffic Control</span>
             {% if role == 'admin' %}
             <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-400/30">
-              Admin · Edit
+              Admin · Full Access
+            </span>
+            {% elif role == 'editor' %}
+            <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-sky-500/20 text-sky-300 border border-sky-400/30">
+              Editor · Own LRs
             </span>
             {% else %}
             <span class="px-2 py-0.5 text-[11px] font-semibold rounded-full bg-amber-500/20 text-amber-300 border border-amber-400/30">
@@ -175,10 +179,16 @@
       </div>
 
       <div class="flex items-center gap-2.5">
-        {% if role == 'admin' %}
+        {% if role in ['admin', 'editor'] %}
         <button onclick="openNewLR()"
           class="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-lg transition">
           + New LR
+        </button>
+        {% endif %}
+        {% if role == 'admin' %}
+        <button type="button" onclick="toggleUserPanel()"
+          class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg transition">
+          Users
         </button>
         {% endif %}
         <button onclick="logout()"
@@ -193,7 +203,7 @@
   <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 flex-1">
 
     <!-- Quick KPI Strip -->
-    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6 {% if role == 'editor' %}hidden{% endif %}">
       <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
         <p class="text-xs font-semibold text-slate-500 uppercase">Total Tracked LRs</p>
         <p id="kpiTotal" class="text-2xl font-bold text-slate-900 mt-1">—</p>
@@ -216,7 +226,7 @@
       </div>
     </div>
 
-    <section aria-labelledby="analysisTitle" class="mb-8 space-y-4">
+    <section aria-labelledby="analysisTitle" class="mb-8 space-y-4 {% if role == 'editor' %}hidden{% endif %}">
       <div class="flex flex-wrap items-end justify-between gap-3">
         <div><p class="text-xs uppercase tracking-wider font-bold text-amber-600">Operations overview</p>
           <h2 id="analysisTitle" class="text-xl font-bold text-slate-900">Analysis dashboard</h2>
@@ -245,7 +255,41 @@
     <div id="alertBox" class="hidden mb-6 p-4 rounded-xl text-sm font-medium"></div>
 
     {% if role == 'admin' %}
-    <!-- ENTRY / UPDATE FORM (ADMIN ONLY) -->
+    <section id="userAdminPanel" hidden class="bg-white shadow-sm border border-slate-200/90 rounded-2xl p-6 mb-8">
+      <div class="flex flex-wrap items-center justify-between gap-3 pb-4 mb-5 border-b border-slate-100">
+        <div>
+          <h2 class="text-base font-bold text-slate-900">User Access</h2>
+          <p class="text-xs text-slate-500 mt-1">Create accounts, change roles, reset passwords, or deactivate access.</p>
+        </div>
+        <button type="button" onclick="toggleUserPanel()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Close</button>
+      </div>
+      <div id="userAlert" class="hidden mb-4 rounded-lg p-3 text-sm"></div>
+      <form id="createUserForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
+        <input name="display_name" required placeholder="Display name" class="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        <input name="username" required placeholder="Username" autocomplete="off" class="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        <input name="password" type="password" required minlength="12" placeholder="Initial password (12+ chars)" autocomplete="new-password" class="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        <select name="role" required class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+          <option value="editor">Editor</option>
+          <option value="visitor">Visitor</option>
+          <option value="admin">Admin</option>
+        </select>
+        <button id="createUserBtn" type="submit" class="rounded-lg bg-amber-600 px-4 py-2 text-sm font-semibold text-white hover:bg-amber-700">Create user</button>
+      </form>
+      <div class="overflow-x-auto">
+        <table class="min-w-full text-sm text-left">
+          <thead class="bg-slate-50 text-[11px] uppercase tracking-wider text-slate-600">
+            <tr><th class="px-3 py-2">User ID</th><th class="px-3 py-2">Name</th><th class="px-3 py-2">Username</th><th class="px-3 py-2">Role</th><th class="px-3 py-2">Active</th><th class="px-3 py-2">Reset password</th><th class="px-3 py-2">Action</th></tr>
+          </thead>
+          <tbody id="usersBody" class="divide-y divide-slate-100">
+            <tr><td colspan="7" class="px-3 py-4 text-center text-slate-400">Open user access to load accounts.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+    {% endif %}
+
+    {% if role in ['admin', 'editor'] %}
+    <!-- ENTRY / UPDATE FORM (ADMIN AND EDITOR) -->
     <form id="lrForm" hidden class="bg-white shadow-sm border border-slate-200/90 rounded-2xl p-6 mb-8">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-slate-100">
         <div>
@@ -557,13 +601,13 @@
               <th scope="col" class="px-4 py-3 whitespace-nowrap">LR Image</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">RC Book</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">PAN Card</th>
-              {% if role == 'admin' %}
+              {% if role in ['admin', 'editor'] %}
               <th class="px-4 py-3">Action</th>
               {% endif %}
             </tr>
           </thead>
           <tbody id="recordsBody" class="divide-y divide-slate-100">
-            <tr><td colspan="{{ 15 if role == 'admin' else 14 }}" class="px-4 py-8 text-center text-slate-400">Loading Google Sheet data...</td></tr>
+            <tr><td colspan="{{ 15 if role in ['admin', 'editor'] else 14 }}" class="px-4 py-8 text-center text-slate-400">Loading Google Sheet data...</td></tr>
           </tbody>
         </table>
       </div>
@@ -654,6 +698,112 @@
       ["sla_status", "SLA", r => r.sla_status],
       ["balance_amount", "Balance (₹)", r => r.balance_amount],
     ];
+    const escapeHtml = value => String(value ?? "").replace(/[&<>\"']/g, char => ({
+      "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+    })[char]);
+
+    function showUserAlert(message, isError = false) {
+      const alert = document.getElementById("userAlert");
+      alert.textContent = message;
+      alert.className = `mb-4 rounded-lg border p-3 text-sm ${isError
+        ? "border-red-200 bg-red-50 text-red-700"
+        : "border-emerald-200 bg-emerald-50 text-emerald-800"}`;
+      alert.classList.remove("hidden");
+    }
+
+    async function toggleUserPanel() {
+      const panel = document.getElementById("userAdminPanel");
+      if (!panel) return;
+      panel.hidden = !panel.hidden;
+      if (!panel.hidden) {
+        panel.scrollIntoView({behavior: "smooth", block: "start"});
+        await loadUsers();
+      }
+    }
+
+    async function loadUsers() {
+      const tbody = document.getElementById("usersBody");
+      if (!tbody) return;
+      try {
+        const response = await fetch("/api/users", {cache: "no-store"});
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.detail || "Could not load users.");
+        tbody.innerHTML = result.users.map(user => `
+          <tr data-user-row="${escapeHtml(user.user_id)}">
+            <td class="px-3 py-3 font-mono text-xs">${escapeHtml(user.user_id)}</td>
+            <td class="px-3 py-3"><input data-user-name value="${escapeHtml(user.display_name)}" class="w-36 rounded border border-slate-300 px-2 py-1.5 text-xs" /></td>
+            <td class="px-3 py-3 text-xs">${escapeHtml(user.username)}</td>
+            <td class="px-3 py-3"><select data-user-role class="rounded border border-slate-300 bg-white px-2 py-1.5 text-xs">
+              ${["admin", "editor", "visitor"].map(role => `<option value="${role}" ${user.role === role ? "selected" : ""}>${role}</option>`).join("")}
+            </select></td>
+            <td class="px-3 py-3 text-center"><input data-user-active type="checkbox" ${user.active ? "checked" : ""} aria-label="${user.active ? "Active" : "Inactive"}" /></td>
+            <td class="px-3 py-3"><input data-user-password type="password" minlength="12" autocomplete="new-password" placeholder="Leave blank to keep" class="w-40 rounded border border-slate-300 px-2 py-1.5 text-xs" /></td>
+            <td class="px-3 py-3"><button type="button" data-save-user class="rounded bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700">Save</button></td>
+          </tr>
+        `).join("") || `<tr><td colspan="7" class="px-3 py-4 text-center text-slate-400">No users found.</td></tr>`;
+      } catch (error) {
+        tbody.innerHTML = `<tr><td colspan="7" class="px-3 py-4 text-center text-red-600">${escapeHtml(error.message)}</td></tr>`;
+      }
+    }
+
+    const createUserForm = document.getElementById("createUserForm");
+    if (createUserForm) {
+      createUserForm.addEventListener("submit", async event => {
+        event.preventDefault();
+        const button = document.getElementById("createUserBtn");
+        button.disabled = true;
+        try {
+          const payload = Object.fromEntries(new FormData(createUserForm).entries());
+          const response = await fetch("/api/users", {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload),
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || "Could not create user.");
+          createUserForm.reset();
+          showUserAlert(`Created ${result.user.display_name} (${result.user.role}).`);
+          await loadUsers();
+        } catch (error) {
+          showUserAlert(error.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+
+    const usersBody = document.getElementById("usersBody");
+    if (usersBody) {
+      usersBody.addEventListener("click", async event => {
+        const button = event.target.closest("[data-save-user]");
+        if (!button) return;
+        const row = button.closest("[data-user-row]");
+        const payload = {
+          display_name: row.querySelector("[data-user-name]").value,
+          role: row.querySelector("[data-user-role]").value,
+          active: row.querySelector("[data-user-active]").checked,
+        };
+        const password = row.querySelector("[data-user-password]").value;
+        if (password) payload.password = password;
+        button.disabled = true;
+        try {
+          const response = await fetch(`/api/users/${encodeURIComponent(row.dataset.userRow)}`, {
+            method: "PATCH",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify(payload),
+          });
+          const result = await response.json();
+          if (!response.ok) throw new Error(result.detail || "Could not update user.");
+          showUserAlert(`Updated ${result.user.display_name}.`);
+          await loadUsers();
+        } catch (error) {
+          showUserAlert(error.message, true);
+        } finally {
+          button.disabled = false;
+        }
+      });
+    }
+
     function lrMonth(record) {
       const date = editFieldValue({type: "date", dataset: {}}, record.lr_date).trim();
       const match = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -836,7 +986,7 @@
     }
 
     function editRecord(lrNumber) {
-      if (USER_ROLE !== "admin") return;
+      if (!["admin", "editor"].includes(USER_ROLE)) return;
       const rec = allRecords.find(r => r.lr_number === lrNumber);
       if (!rec) return;
       editingRecord = true;
@@ -970,7 +1120,8 @@
 
     async function loadRecords() {
       const tbody = document.getElementById("recordsBody");
-      const colSpan = USER_ROLE === "admin" ? 15 : 14;
+      const canEdit = ["admin", "editor"].includes(USER_ROLE);
+      const colSpan = canEdit ? 15 : 14;
       const refreshButton = document.getElementById("refreshLedger");
       refreshButton.disabled = true;
       refreshButton.setAttribute("aria-busy", "true");
@@ -1001,7 +1152,8 @@
 
     function renderRecords() {
       const tbody = document.getElementById("recordsBody");
-      const colSpan = USER_ROLE === "admin" ? 15 : 14;
+      const canEdit = ["admin", "editor"].includes(USER_ROLE);
+      const colSpan = canEdit ? 15 : 14;
       const records = sortLedgerRecords(filterRecords(allRecords));
       renderDashboard(records);
       renderFilterToolbar();
@@ -1034,7 +1186,7 @@
             <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.lr_image)}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.rc_book_image)}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.pan_card_image)}</td>
-            ${USER_ROLE === "admin" ? `
+            ${canEdit ? `
             <td class="px-4 py-3 whitespace-nowrap">
               <button onclick="editRecord('${r.lr_number}')" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-amber-100 text-slate-800 hover:text-amber-900 text-xs font-semibold transition">
                 Edit
@@ -1072,6 +1224,7 @@
             btn.textContent = `Uploading ${label}...`;
             const uploadData = new FormData();
             uploadData.append("lr_number", payload.lr_number);
+            uploadData.append("is_new", String(payload.is_new));
             uploadData.append("image", image);
             const uploadRes = await fetch("/api/lrs/image", { method: "POST", body: uploadData });
             const uploadResult = await uploadRes.json();

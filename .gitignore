@@ -1,3 +1,6 @@
 .venv/
 __pycache__/
 .local-preview.py
+.env
+.env.*
+!.env.example

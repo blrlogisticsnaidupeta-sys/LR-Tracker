@@ -1,6 +1,5 @@
 import os
 import json
-import secrets
 import re
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -15,6 +14,8 @@ from google.oauth2.credentials import Credentials
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from vercel import blob
+from argon2 import PasswordHasher
+from argon2.exceptions import InvalidHashError, VerificationError
 
 app = FastAPI()
 
@@ -30,13 +31,65 @@ templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
 SCOPES = ["https://www.googleapis.com/auth/spreadsheets"]
 SHEET_NAME = "LR Traffic Tracker"
+USERS_SHEET_NAME = "Users"
+USER_HEADERS = ["UserId", "DisplayName", "Username", "PasswordHash", "Role", "Active"]
+ALLOWED_ROLES = {"admin", "editor", "visitor"}
 COOKIE_NAME = "blr_session"
 SESSION_MAX_AGE = 60 * 60 * 24 * 7  # 7 days
+password_hasher = PasswordHasher()
 
 
 def get_serializer() -> URLSafeTimedSerializer:
     secret = os.getenv("SESSION_SECRET", "change-me-in-vercel-env")
     return URLSafeTimedSerializer(secret)
+
+
+def sheet_truthy(value) -> bool:
+    if isinstance(value, bool):
+        return value
+    return str(value or "").strip().casefold() in {"true", "1", "yes", "active"}
+
+
+def read_users(service=None):
+    spreadsheet_id = os.getenv("SPREADSHEET_ID")
+    if not spreadsheet_id:
+        raise RuntimeError("SPREADSHEET_ID not configured.")
+    service = service or get_sheets_service()
+    values = (
+        service.spreadsheets()
+        .values()
+        .get(spreadsheetId=spreadsheet_id, range=f"'{USERS_SHEET_NAME}'!A1:F")
+        .execute()
+        .get("values", [])
+    )
+    if not values or values[0][:len(USER_HEADERS)] != USER_HEADERS:
+        raise RuntimeError(
+            f"The {USERS_SHEET_NAME} tab must start with these headers: "
+            + ", ".join(USER_HEADERS)
+        )
+
+    users = []
+    for row_number, row in enumerate(values[1:], start=2):
+        padded = row + [""] * max(0, len(USER_HEADERS) - len(row))
+        if not any(str(value).strip() for value in padded):
+            continue
+        user_id = str(padded[0]).strip()
+        username = str(padded[2]).strip().casefold()
+        role = str(padded[4]).strip().casefold()
+        if not user_id.isdecimal():
+            raise RuntimeError(f"Users row {row_number} has a non-numeric UserId.")
+        if role not in ALLOWED_ROLES:
+            raise RuntimeError(f"Users row {row_number} has an invalid Role.")
+        users.append({
+            "user_id": user_id,
+            "display_name": str(padded[1]).strip(),
+            "username": username,
+            "password_hash": str(padded[3]).strip(),
+            "role": role,
+            "active": sheet_truthy(padded[5]),
+            "row_number": row_number,
+        })
+    return users
 
 
 def get_current_user(request: Request) -> Optional[dict]:
@@ -45,11 +98,15 @@ def get_current_user(request: Request) -> Optional[dict]:
         return None
     try:
         data = get_serializer().loads(token, max_age=SESSION_MAX_AGE)
-        if data.get("role") in ("admin", "visitor"):
-            return data
+        user_id = str(data.get("user_id", ""))
+        if not user_id.isdecimal():
+            return None
+        return next(
+            (user for user in read_users() if user["user_id"] == user_id and user["active"]),
+            None,
+        )
     except (BadSignature, SignatureExpired):
         return None
-    return None
 
 
 def get_sheets_service():
@@ -74,6 +131,20 @@ def get_sheets_service():
 class LoginRequest(BaseModel):
     username: str
     password: str
+
+
+class UserCreate(BaseModel):
+    display_name: str
+    username: str
+    password: str
+    role: str
+
+
+class UserUpdate(BaseModel):
+    display_name: Optional[str] = None
+    password: Optional[str] = None
+    role: Optional[str] = None
+    active: Optional[bool] = None
 
 
 class LRRecord(BaseModel):
@@ -164,22 +235,21 @@ def to_number_or_str(val: Optional[str]):
 
 @app.post("/api/login")
 async def login(creds: LoginRequest):
-    admin_user = os.getenv("ADMIN_USER", "admin")
-    admin_pass = os.getenv("ADMIN_PASS", "")
-    visitor_user = os.getenv("VISITOR_USER", "visitor")
-    visitor_pass = os.getenv("VISITOR_PASS", "")
-
-    role = None
-    if admin_pass and secrets.compare_digest(creds.username.strip(), admin_user) and secrets.compare_digest(creds.password, admin_pass):
-        role = "admin"
-    elif visitor_pass and secrets.compare_digest(creds.username.strip(), visitor_user) and secrets.compare_digest(creds.password, visitor_pass):
-        role = "visitor"
-
-    if not role:
+    username = creds.username.strip().casefold()
+    user = next((item for item in read_users() if item["username"] == username and item["active"]), None)
+    if not user or not user["password_hash"]:
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+    try:
+        password_hasher.verify(user["password_hash"], creds.password)
+    except (VerificationError, InvalidHashError):
         raise HTTPException(status_code=401, detail="Invalid username or password.")
 
-    token = get_serializer().dumps({"username": creds.username.strip(), "role": role})
-    response = JSONResponse({"status": "success", "role": role})
+    token = get_serializer().dumps({"user_id": user["user_id"]})
+    response = JSONResponse({
+        "status": "success",
+        "role": user["role"],
+        "display_name": user["display_name"],
+    })
     response.set_cookie(
         key=COOKIE_NAME,
         value=token,
@@ -198,6 +268,153 @@ async def logout():
     return response
 
 
+@app.get("/api/users")
+async def list_users(request: Request):
+    user = get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Only admins can manage users.")
+    return {
+        "users": [
+            {key: item[key] for key in ("user_id", "display_name", "username", "role", "active")}
+            for item in read_users()
+        ]
+    }
+
+
+@app.post("/api/users")
+async def create_user(account: UserCreate, request: Request):
+    current_user = get_current_user(request)
+    if not current_user:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    if current_user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Only admins can manage users.")
+
+    display_name = account.display_name.strip()
+    username = account.username.strip().casefold()
+    role = account.role.strip().casefold()
+    if not display_name:
+        raise HTTPException(status_code=400, detail="Display name is required.")
+    if not re.fullmatch(r"[a-z0-9._-]{3,64}", username):
+        raise HTTPException(
+            status_code=400,
+            detail="Username must be 3–64 characters using letters, numbers, dots, underscores, or hyphens.",
+        )
+    if role not in ALLOWED_ROLES:
+        raise HTTPException(status_code=400, detail="Role must be admin, editor, or visitor.")
+    if len(account.password) < 12:
+        raise HTTPException(status_code=400, detail="Password must be at least 12 characters.")
+
+    spreadsheet_id = os.getenv("SPREADSHEET_ID")
+    service = get_sheets_service()
+    users = read_users(service)
+    if any(item["username"] == username for item in users):
+        raise HTTPException(status_code=409, detail="That username already exists.")
+    user_id = max((int(item["user_id"]) for item in users), default=0) + 1
+    service.spreadsheets().values().append(
+        spreadsheetId=spreadsheet_id,
+        range=f"'{USERS_SHEET_NAME}'!A:F",
+        valueInputOption="RAW",
+        insertDataOption="INSERT_ROWS",
+        body={"values": [[
+            user_id,
+            display_name,
+            username,
+            password_hasher.hash(account.password),
+            role,
+            "TRUE",
+        ]]},
+    ).execute()
+    return {
+        "status": "success",
+        "user": {
+            "user_id": str(user_id),
+            "display_name": display_name,
+            "username": username,
+            "role": role,
+            "active": True,
+        },
+    }
+
+
+@app.patch("/api/users/{user_id}")
+async def update_user(user_id: str, updates: UserUpdate, request: Request):
+    current_user = get_current_user(request)
+    if not current_user:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    if current_user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Only admins can manage users.")
+    if not user_id.isdecimal():
+        raise HTTPException(status_code=400, detail="UserId must be numeric.")
+
+    spreadsheet_id = os.getenv("SPREADSHEET_ID")
+    service = get_sheets_service()
+    users = read_users(service)
+    target = next((item for item in users if item["user_id"] == user_id), None)
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found.")
+
+    changes = updates.dict(exclude_unset=True)
+    if not changes:
+        raise HTTPException(status_code=400, detail="No changes were provided.")
+    if "display_name" in changes:
+        changes["display_name"] = str(changes["display_name"] or "").strip()
+        if not changes["display_name"]:
+            raise HTTPException(status_code=400, detail="Display name cannot be blank.")
+    if "role" in changes:
+        changes["role"] = str(changes["role"] or "").strip().casefold()
+        if changes["role"] not in ALLOWED_ROLES:
+            raise HTTPException(status_code=400, detail="Role must be admin, editor, or visitor.")
+    if "password" in changes and changes["password"]:
+        if len(changes["password"]) < 12:
+            raise HTTPException(status_code=400, detail="Password must be at least 12 characters.")
+        changes["password_hash"] = password_hasher.hash(changes.pop("password"))
+    else:
+        changes.pop("password", None)
+
+    if target["user_id"] == current_user["user_id"] and (
+        changes.get("role", target["role"]) != "admin"
+        or changes.get("active", target["active"]) is False
+    ):
+        raise HTTPException(status_code=400, detail="Use another admin account to change your own access.")
+
+    will_be_admin = changes.get("role", target["role"]) == "admin"
+    will_be_active = changes.get("active", target["active"]) is True
+    if target["role"] == "admin" and target["active"] and not (will_be_admin and will_be_active):
+        other_active_admins = [
+            item for item in users
+            if item["user_id"] != user_id and item["role"] == "admin" and item["active"]
+        ]
+        if not other_active_admins:
+            raise HTTPException(status_code=400, detail="At least one active admin account must remain.")
+
+    row_values = [
+        int(target["user_id"]),
+        changes.get("display_name", target["display_name"]),
+        target["username"],
+        changes.get("password_hash", target["password_hash"]),
+        changes.get("role", target["role"]),
+        "TRUE" if changes.get("active", target["active"]) else "FALSE",
+    ]
+    service.spreadsheets().values().update(
+        spreadsheetId=spreadsheet_id,
+        range=f"'{USERS_SHEET_NAME}'!A{target['row_number']}:F{target['row_number']}",
+        valueInputOption="RAW",
+        body={"values": [row_values]},
+    ).execute()
+    return {
+        "status": "success",
+        "user": {
+            "user_id": target["user_id"],
+            "display_name": row_values[1],
+            "username": target["username"],
+            "role": row_values[4],
+            "active": row_values[5] == "TRUE",
+        },
+    }
+
+
 @app.get("/", response_class=HTMLResponse)
 async def serve_ui(request: Request):
     user = get_current_user(request)
@@ -206,7 +423,7 @@ async def serve_ui(request: Request):
         {
             "request": request,
             "role": user["role"] if user else "",
-            "username": user["username"] if user else "",
+            "username": user["display_name"] if user else "",
         },
     )
 
@@ -244,7 +461,7 @@ async def list_lrs(request: Request):
             .values()
             .get(
                 spreadsheetId=spreadsheet_id,
-                range=f"'{SHEET_NAME}'!A10:AE",
+                range=f"'{SHEET_NAME}'!A10:AF",
                 valueRenderOption="UNFORMATTED_VALUE",
                 dateTimeRenderOption="SERIAL_NUMBER",
             )
@@ -255,7 +472,7 @@ async def list_lrs(request: Request):
         for idx, row in enumerate(rows, start=10):
             if not row or not str(row[0]).strip():
                 continue
-            padded = row[:31] + [""] * max(0, 31 - len(row))
+            padded = row[:32] + [""] * max(0, 32 - len(row))
             for column in (5, 8, 18, 19):
                 padded[column] = sheet_date_for_form(padded[column])
             padded = [str(value) if value is not None else "" for value in padded]
@@ -292,7 +509,13 @@ async def list_lrs(request: Request):
                 "lr_image": padded[28],
                 "rc_book_image": padded[29],
                 "pan_card_image": padded[30],
+                "created_by_user_id": str(padded[31]).strip(),
             })
+        if user["role"] == "editor":
+            records = [
+                record for record in records
+                if record["created_by_user_id"] == user["user_id"]
+            ]
         return {
             "records": records,
             "role": user["role"],
@@ -307,7 +530,7 @@ async def upsert_lr(record: LRRecord, request: Request):
     user = get_current_user(request)
     if not user:
         raise HTTPException(status_code=401, detail="Authentication required.")
-    if user["role"] != "admin":
+    if user["role"] not in {"admin", "editor"}:
         raise HTTPException(status_code=403, detail="Read-only visitor account cannot edit or add records.")
 
     spreadsheet_id = os.getenv("SPREADSHEET_ID")
@@ -316,34 +539,46 @@ async def upsert_lr(record: LRRecord, request: Request):
 
     try:
         service = get_sheets_service()
-        col_a = (
+        rows = (
             service.spreadsheets()
             .values()
-            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:A")
+            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AF509")
             .execute()
             .get("values", [])
         )
 
         if record.is_new:
-            record.lr_number = next_lr_number([row[0] for row in col_a if row], entry_today()[:4])
+            record.lr_number = next_lr_number([row[0] for row in rows if row], entry_today()[:4])
             record.lr_date = record.lr_date or entry_today()
         elif not record.lr_number.strip():
             raise HTTPException(status_code=400, detail="LR Number is required for an existing entry.")
 
         target_row = None
         action = "created"
-
-        for i in range(max(500, len(col_a))):
-            cell_val = str(col_a[i][0]).strip() if (i < len(col_a) and col_a[i]) else ""
-            if not record.is_new and cell_val.lower() == record.lr_number.strip().lower():
-                target_row = 10 + i
-                action = "updated"
-                break
-            if cell_val == "" and target_row is None and i < 500:
-                target_row = 10 + i
+        created_by_user_id = user["user_id"] if record.is_new else ""
+        if record.is_new:
+            for i in range(500):
+                row = rows[i] if i < len(rows) else []
+                cell_value = str(row[0]).strip() if row else ""
+                if not cell_value:
+                    target_row = 10 + i
+                    break
+        else:
+            for i, row in enumerate(rows):
+                cell_value = str(row[0]).strip() if row else ""
+                if cell_value.casefold() == record.lr_number.strip().casefold():
+                    target_row = 10 + i
+                    action = "updated"
+                    padded_existing = row[:32] + [""] * max(0, 32 - len(row))
+                    created_by_user_id = str(padded_existing[31]).strip()
+                    if user["role"] == "editor" and created_by_user_id != user["user_id"]:
+                        raise HTTPException(status_code=403, detail="Editors can only edit LRs they created.")
+                    break
 
         if target_row is None:
-            raise HTTPException(status_code=400, detail="Sheet capacity (500 rows) reached.")
+            if record.is_new:
+                raise HTTPException(status_code=400, detail="Sheet capacity (500 rows) reached.")
+            raise HTTPException(status_code=404, detail="LR record not found.")
 
         h_formula, u_formula, v_formula, z_formula = build_row_formulas(target_row)
 
@@ -379,11 +614,12 @@ async def upsert_lr(record: LRRecord, request: Request):
             record.lr_image,
             record.rc_book_image,
             record.pan_card_image,
+            int(created_by_user_id) if created_by_user_id else "",
         ]
 
         service.spreadsheets().values().update(
             spreadsheetId=spreadsheet_id,
-            range=f"'{SHEET_NAME}'!A{target_row}:AE{target_row}",
+            range=f"'{SHEET_NAME}'!A{target_row}:AF{target_row}",
             valueInputOption="USER_ENTERED",
             body={"values": [row_values]},
         ).execute()
@@ -394,6 +630,8 @@ async def upsert_lr(record: LRRecord, request: Request):
             "row": target_row,
             "lr_number": record.lr_number.strip(),
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
@@ -402,13 +640,38 @@ async def upsert_lr(record: LRRecord, request: Request):
 async def upload_lr_image(
     request: Request,
     lr_number: str = Form(...),
+    is_new: bool = Form(False),
     image: UploadFile = File(...),
 ):
     user = get_current_user(request)
     if not user:
         raise HTTPException(status_code=401, detail="Authentication required.")
-    if user["role"] != "admin":
+    if user["role"] not in {"admin", "editor"}:
         raise HTTPException(status_code=403, detail="Read-only visitor account cannot upload images.")
+
+    if user["role"] == "editor":
+        spreadsheet_id = os.getenv("SPREADSHEET_ID")
+        rows = (
+            get_sheets_service()
+            .spreadsheets()
+            .values()
+            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AF509")
+            .execute()
+            .get("values", [])
+        )
+        if is_new:
+            expected_lr = next_lr_number([row[0] for row in rows if row], entry_today()[:4])
+            if lr_number.strip().casefold() != expected_lr.casefold():
+                raise HTTPException(status_code=409, detail="Refresh the ledger before uploading for a new LR.")
+        else:
+            owner_id = None
+            for row in rows:
+                if row and str(row[0]).strip().casefold() == lr_number.strip().casefold():
+                    padded = row[:32] + [""] * max(0, 32 - len(row))
+                    owner_id = str(padded[31]).strip()
+                    break
+            if owner_id != user["user_id"]:
+                raise HTTPException(status_code=403, detail="Editors can only upload images for LRs they created.")
 
     if image.content_type not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
         raise HTTPException(status_code=400, detail="Choose a JPEG, PNG, WebP, or GIF image.")
