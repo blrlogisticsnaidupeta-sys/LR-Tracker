@@ -9,6 +9,37 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class EditValuesTest(unittest.TestCase):
+    def test_initial_page_load_renders_without_filter_change(self):
+        html = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
+        script = html.split('<script>')[-1].split('</script>')[0]
+        harness = r"""
+const assert=require('node:assert/strict');
+class Element {
+ constructor(){this.value='';this.textContent='';this.innerHTML='';this.options=[];this.dataset={};this.style={};this.elements={lr_number:{value:''},lr_date:{value:''}};}
+ addEventListener(){} setAttribute(){} removeAttribute(){} append(){} querySelectorAll(){return []}
+ replaceChildren(...children){this.options=children} add(option){this.options.push(option)}
+}
+const elements=new Map();
+global.document={getElementById(id){if(!elements.has(id))elements.set(id,new Element());return elements.get(id)},createElement(){return new Element()},querySelectorAll(){return []}};
+global.Option=function(text,value){this.text=text;this.value=value;};
+global.fetch=async()=>({ok:true,status:200,json:async()=>({next_lr_number:'BLR-2026-1015',records:[{lr_number:'BLR-2026-1014',lr_date:'2026-12-03',current_status:'In Transit',booking_amount:'42000',balance_amount:'4000'}]})});
+"""
+        checks = r"""
+setImmediate(()=>{
+assert.equal(document.getElementById('filterSummary').textContent,'Showing 1 of 1 records');
+assert.match(document.getElementById('recordsBody').innerHTML,/BLR-2026-1014/);
+assert.match(document.getElementById('analysisBooking').textContent,/42,000/);
+assert.equal(document.getElementById('filter-lr_number').options.length,2);
+assert.equal(document.getElementById('refreshLedger').disabled,false);
+assert.equal(displayFilterValue(0),'0');assert.equal(displayFilterValue(null),'—');
+document.getElementById('filter-current_status').value='In Transit';
+renderRecords();assert.equal(document.getElementById('filterSummary').textContent,'Showing 1 of 1 records');
+});
+"""
+        for role in ('admin', 'visitor'):
+            result = subprocess.run(['node', '-'], input=harness + script.replace('{{ role }}', role) + checks, encoding='utf-8', capture_output=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_dashboard_totals_and_counts(self):
         html = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
         code = html[html.index('    function ledgerAmount('):html.index('    function dashboardBars(')]

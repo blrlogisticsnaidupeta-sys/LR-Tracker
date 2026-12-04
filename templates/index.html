@@ -699,6 +699,9 @@
       });
     }
     document.getElementById("analysisMonth").addEventListener("change", renderRecords);
+    function displayFilterValue(value) {
+      return String(value ?? "").trim() || "—";
+    }
     function populateFilters() {
       const monthSelect = document.getElementById("analysisMonth");
       const selectedMonth = monthSelect.value;
