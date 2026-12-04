@@ -216,6 +216,31 @@
       </div>
     </div>
 
+    <section aria-labelledby="analysisTitle" class="mb-8 space-y-4">
+      <div class="flex flex-wrap items-end justify-between gap-3">
+        <div><p class="text-xs uppercase tracking-wider font-bold text-amber-600">Operations overview</p>
+          <h2 id="analysisTitle" class="text-xl font-bold text-slate-900">Analysis dashboard</h2>
+          <p id="analysisScope" class="text-xs text-slate-500 mt-1" aria-live="polite">Loading ledger data...</p>
+        </div>
+        <div><label for="analysisMonth" class="block text-xs font-semibold text-slate-600 mb-1">LR Date month</label>
+          <select id="analysisMonth" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm"><option value="">All months</option></select>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div class="bg-slate-900 text-white rounded-xl p-4"><p class="text-xs text-slate-300">Booking total</p><p id="analysisBooking" class="text-xl font-bold mt-2">—</p></div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4"><p class="text-xs text-slate-500">Advance total</p><p id="analysisAdvance" class="text-xl font-bold mt-2">—</p></div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4"><p class="text-xs text-slate-500">Balance total</p><p id="analysisBalance" class="text-xl font-bold text-amber-700 mt-2">—</p></div>
+        <div class="bg-white rounded-xl border border-slate-200 p-4"><p class="text-xs text-slate-500">Others total · separate</p><p id="analysisOthers" class="text-xl font-bold mt-2">—</p></div>
+      </div>
+      <p class="text-xs text-slate-500">Amounts include all matching records, including cancelled LRs. Others is reported separately and does not change Balance.</p>
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+        <article class="bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold text-sm">Monthly LR volume</h3><p class="text-xs text-slate-500 mt-1 mb-4">Based on LR Date</p><div id="analysisTrend" class="space-y-3"></div></article>
+        <article class="bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold text-sm mb-4">Shipment status</h3><div id="analysisStatuses" class="space-y-3"></div></article>
+        <article class="bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold text-sm mb-4">Busiest routes · top 5</h3><div id="analysisRoutes" class="space-y-3"></div></article>
+        <article class="bg-white rounded-2xl border border-slate-200 p-5"><h3 class="font-bold text-sm mb-4">Follow-up queue</h3><dl id="analysisFollowup" class="space-y-3 text-sm"></dl></article>
+      </div>
+    </section>
+
     <!-- Alert Banner -->
     <div id="alertBox" class="hidden mb-6 p-4 rounded-xl text-sm font-medium"></div>
 
@@ -646,6 +671,10 @@
     }
     document.getElementById("filter-month").addEventListener("change", renderRecords);
     const displayFilterValue = value => String(value ?? "").trim() || "—";
+    document.getElementById("analysisMonth").addEventListener("change", event => {
+      document.getElementById("filter-month").value = event.target.value;
+      renderRecords();
+    });
     function populateFilters() {
       const monthSelect = document.getElementById("filter-month");
       const selectedMonth = monthSelect.value;
@@ -655,6 +684,10 @@
       monthSelect.replaceChildren(new Option("All months", ""));
       months.forEach(month => monthSelect.add(new Option(monthLabel(month), month)));
       monthSelect.value = selectedMonth;
+      const analysisMonth = document.getElementById("analysisMonth");
+      analysisMonth.replaceChildren(new Option("All months", ""));
+      months.forEach(month => analysisMonth.add(new Option(monthLabel(month), month)));
+      analysisMonth.value = selectedMonth;
       filterFields.forEach(([key, , value]) => {
         const select = document.getElementById(`filter-${key}`);
         const selected = select.value;
@@ -828,6 +861,70 @@
       document.getElementById("kpiReview").textContent = review;
     }
 
+    function ledgerAmount(value) {
+      const text = String(value ?? "").replace(/[₹,\s]/g, "");
+      return text && Number.isFinite(Number(text)) ? Number(text) : 0;
+    }
+    function dashboardStats(records) {
+      const sum = field => records.reduce((total, record) => total + ledgerAmount(record[field]), 0);
+      const countBy = key => {
+        const counts = new Map();
+        records.forEach(record => { const label = key(record); counts.set(label, (counts.get(label) || 0) + 1); });
+        return [...counts];
+      };
+      return {
+        booking: sum("booking_amount"), advance: sum("advance_amount"), balance: sum("balance_amount"), others: sum("others_amount"),
+        months: countBy(lrMonth).sort(([a], [b]) => a === b ? 0 : a === "undated" ? 1 : b === "undated" ? -1 : a.localeCompare(b)),
+        statuses: countBy(r => String(r.current_status || "").trim() || "No status").sort((a, b) => b[1] - a[1]),
+        routes: countBy(r => `${r.origin || "Unknown origin"} → ${r.destination || "Unknown destination"}`).sort((a, b) => b[1] - a[1]).slice(0, 5),
+        followup: [
+          ["Needs review", records.filter(r => String(r.needs_review || "").trim()).length],
+          ["Overdue SLA", records.filter(r => String(r.sla_status || "").trim() === "Overdue").length],
+          ["Delivered · POD not received", records.filter(r => String(r.current_status || "").trim() === "Delivered" && !["Received", "Not Applicable"].includes(String(r.pod_status || "").trim())).length],
+          ["Missing / invalid LR Date", records.filter(r => lrMonth(r) === "undated").length]
+        ]
+      };
+    }
+    function dashboardBars(id, entries, labelFor = value => value) {
+      const container = document.getElementById(id);
+      container.replaceChildren();
+      if (!entries.length) {
+        const empty = document.createElement("p"); empty.className = "text-sm text-slate-400";
+        empty.textContent = "No records for the selected filters."; container.append(empty); return;
+      }
+      const max = Math.max(...entries.map(([, count]) => count), 1);
+      entries.forEach(([label, count]) => {
+        const row = document.createElement("div");
+        const caption = document.createElement("div"); caption.className = "flex justify-between gap-3 text-xs mb-1";
+        const name = document.createElement("span"); name.textContent = labelFor(label);
+        const value = document.createElement("strong"); value.textContent = count;
+        caption.append(name, value);
+        const track = document.createElement("div"); track.className = "h-2 rounded-full bg-slate-100 overflow-hidden";
+        const bar = document.createElement("div"); bar.className = "h-2 rounded-full bg-amber-500";
+        bar.style.width = `${100 * count / max}%`; track.append(bar); row.append(caption, track); container.append(row);
+      });
+    }
+    function renderDashboard(records) {
+      const stats = dashboardStats(records);
+      const currency = new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR", maximumFractionDigits: 2});
+      for (const key of ["Booking", "Advance", "Balance", "Others"]) {
+        document.getElementById(`analysis${key}`).textContent = currency.format(stats[key.toLowerCase()]);
+      }
+      const month = document.getElementById("filter-month").value;
+      document.getElementById("analysisMonth").value = month;
+      document.getElementById("analysisScope").textContent = `${month ? monthLabel(month) : "All months"} · ${records.length} of ${allRecords.length} LRs · follows ledger column filters`;
+      dashboardBars("analysisTrend", stats.months, monthLabel);
+      dashboardBars("analysisStatuses", stats.statuses);
+      dashboardBars("analysisRoutes", stats.routes);
+      const followup = document.getElementById("analysisFollowup"); followup.replaceChildren();
+      stats.followup.forEach(([label, count]) => {
+        const row = document.createElement("div"); row.className = "flex justify-between gap-3 border-b border-slate-100 pb-2";
+        const name = document.createElement("dt"); name.textContent = label;
+        const value = document.createElement("dd"); value.className = "font-bold text-rose-700"; value.textContent = count;
+        row.append(name, value); followup.append(row);
+      });
+    }
+
     function statusBadge(status) {
       const s = (status || "").trim();
       if (s === "Delivered") return `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-800">${s}</span>`;
@@ -877,6 +974,7 @@
       const tbody = document.getElementById("recordsBody");
       const colSpan = USER_ROLE === "admin" ? 15 : 14;
       const records = sortLedgerRecords(filterRecords(allRecords));
+      renderDashboard(records);
       document.getElementById("filterSummary").textContent = `Showing ${records.length} of ${allRecords.length} records`;
       if (!records.length) {
         tbody.innerHTML = `<tr><td colspan="${colSpan}" class="px-4 py-8 text-center text-slate-400">${allRecords.length ? "No records match your filters." : "No LR records found."}</td></tr>`;

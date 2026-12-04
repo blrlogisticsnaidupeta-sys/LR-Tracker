@@ -9,6 +9,22 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class EditValuesTest(unittest.TestCase):
+    def test_dashboard_totals_and_counts(self):
+        html = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
+        code = html[html.index('    function ledgerAmount('):html.index('    function dashboardBars(')]
+        harness = "const assert=require('node:assert/strict');function lrMonth(r){return r.lr_date ? r.lr_date.slice(0,7) : 'undated'};"
+        checks = """
+const records=[{booking_amount:'42,000.00',advance_amount:'38000',balance_amount:'4000',others_amount:'500',lr_date:'2026-11-29',current_status:'Delivered',pod_status:'Pending',origin:'A',destination:'B',needs_review:'Check'}, {booking_amount:'1000',balance_amount:0,others_amount:'25',current_status:'In Transit',sla_status:'Overdue'}];
+const stats=dashboardStats(records);
+assert.equal(stats.booking,43000);assert.equal(stats.advance,38000);assert.equal(stats.balance,4000);assert.equal(stats.others,525);
+assert.deepEqual(stats.followup.map(x=>x[1]),[1,1,1,1]);assert.equal(stats.months.length,2);
+assert.equal(dashboardStats([records[0]]).booking,42000);
+assert.equal(dashboardStats([]).booking,0);assert.equal(dashboardStats([]).routes.length,0);
+assert.equal(ledgerAmount(''),0);assert.equal(ledgerAmount('bad'),0);assert.equal(ledgerAmount('-100'),-100);
+"""
+        result = subprocess.run(['node', '-'], input=harness + code + checks, encoding='utf-8', capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_next_lr_after_1014(self):
         import re
         tree = ast.parse((ROOT / 'api/index.py').read_text(encoding='utf-8'))
