@@ -445,12 +445,6 @@
       </div>
       <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/50">
         <div class="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <label for="filter-month" class="block text-xs font-semibold text-slate-600 mb-1">LR Date month</label>
-            <select id="filter-month" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
-              <option value="">All months</option>
-            </select>
-          </div>
           <p id="filterSummary" role="status" aria-live="polite" class="text-xs text-slate-500">Loading records...</p>
           <button id="clearFilters" type="button" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Clear filters</button>
         </div>
@@ -669,14 +663,9 @@
         return String(a.lr_number ?? "").localeCompare(String(b.lr_number ?? ""), undefined, {numeric: true, sensitivity: "base"});
       });
     }
-    document.getElementById("filter-month").addEventListener("change", renderRecords);
-    const displayFilterValue = value => String(value ?? "").trim() || "—";
-    document.getElementById("analysisMonth").addEventListener("change", event => {
-      document.getElementById("filter-month").value = event.target.value;
-      renderRecords();
-    });
+    document.getElementById("analysisMonth").addEventListener("change", renderRecords);
     function populateFilters() {
-      const monthSelect = document.getElementById("filter-month");
+      const monthSelect = document.getElementById("analysisMonth");
       const selectedMonth = monthSelect.value;
       const months = [...new Set(allRecords.map(lrMonth))];
       if (selectedMonth && !months.includes(selectedMonth)) months.push(selectedMonth);
@@ -684,10 +673,6 @@
       monthSelect.replaceChildren(new Option("All months", ""));
       months.forEach(month => monthSelect.add(new Option(monthLabel(month), month)));
       monthSelect.value = selectedMonth;
-      const analysisMonth = document.getElementById("analysisMonth");
-      analysisMonth.replaceChildren(new Option("All months", ""));
-      months.forEach(month => analysisMonth.add(new Option(monthLabel(month), month)));
-      analysisMonth.value = selectedMonth;
       filterFields.forEach(([key, , value]) => {
         const select = document.getElementById(`filter-${key}`);
         const selected = select.value;
@@ -717,13 +702,13 @@
       const filters = filterFields.map(([key, , value]) => [
         document.getElementById(`filter-${key}`).value, value
       ]);
-      const month = document.getElementById("filter-month").value;
+      const month = document.getElementById("analysisMonth").value;
       return records.filter(record => (!month || lrMonth(record) === month) && filters.every(([query, value]) =>
         !query || displayFilterValue(value(record)) === query
       ));
     }
     document.getElementById("clearFilters").addEventListener("click", () => {
-      document.getElementById("filter-month").value = "";
+      document.getElementById("analysisMonth").value = "";
       document.querySelectorAll("[data-filter-toggle]").forEach(toggle => {
         toggle.checked = false;
         document.getElementById(`filter-wrap-${toggle.dataset.filterToggle}`).hidden = true;
@@ -910,7 +895,7 @@
       for (const key of ["Booking", "Advance", "Balance", "Others"]) {
         document.getElementById(`analysis${key}`).textContent = currency.format(stats[key.toLowerCase()]);
       }
-      const month = document.getElementById("filter-month").value;
+      const month = document.getElementById("analysisMonth").value;
       document.getElementById("analysisMonth").value = month;
       document.getElementById("analysisScope").textContent = `${month ? monthLabel(month) : "All months"} · ${records.length} of ${allRecords.length} LRs · follows ledger column filters`;
       dashboardBars("analysisTrend", stats.months, monthLabel);
