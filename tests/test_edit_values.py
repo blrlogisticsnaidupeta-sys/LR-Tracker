@@ -11,14 +11,16 @@ ROOT = Path(__file__).resolve().parents[1]
 class EditValuesTest(unittest.TestCase):
     def test_next_lr_after_1014(self):
         import re
-        tree = ast.parse((ROOT / 'api/index.py').read_text())
+        tree = ast.parse((ROOT / 'api/index.py').read_text(encoding='utf-8'))
         helper = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'next_lr_number')
         scope = {'re': re}
         exec(compile(ast.Module(body=[helper], type_ignores=[]), 'number-helper', 'exec'), scope)
         self.assertEqual(scope['next_lr_number'](['BLR-2026-1010', 'BLR-2026-1014'], 2026), 'BLR-2026-1015')
+        self.assertEqual(scope['next_lr_number'](['BLR-2026-1013', ' BLR – 2026 – 1014 '], 2026), 'BLR-2026-1015')
+        self.assertEqual(scope['next_lr_number']([''] * 501 + ['BLR-2026-1014'], 2026), 'BLR-2026-1015')
 
     def test_sheet_date_text_and_serial(self):
-        tree = ast.parse((ROOT / 'api/index.py').read_text())
+        tree = ast.parse((ROOT / 'api/index.py').read_text(encoding='utf-8'))
         helper = next(n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name == 'sheet_date_for_form')
         scope = dict(datetime=datetime, timedelta=timedelta)
         exec(compile(ast.Module(body=[helper], type_ignores=[]), 'date-helper', 'exec'), scope)

@@ -18,6 +18,13 @@ from vercel import blob
 
 app = FastAPI()
 
+
+@app.middleware("http")
+async def prevent_stale_responses(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["Cache-Control"] = "private, no-store, max-age=0"
+    return response
+
 BASE_DIR = Path(__file__).resolve().parent.parent
 templates = Jinja2Templates(directory=str(BASE_DIR / "templates"))
 
@@ -106,8 +113,12 @@ def entry_today():
 
 def next_lr_number(existing, year):
     prefix = f"BLR-{year}-"
-    numbers = [int(match.group(1)) for value in existing
-               if (match := re.fullmatch(r"BLR-\d{4}-(\d+)", str(value).strip(), re.IGNORECASE))]
+    numbers = []
+    for value in existing:
+        normalized = re.sub(r"\s+", "", str(value)).translate(str.maketrans("‐‑‒–—−", "------"))
+        match = re.fullmatch(r"BLR-\d{4}-(\d+)", normalized, re.IGNORECASE)
+        if match:
+            numbers.append(int(match.group(1)))
     return f"{prefix}{max(numbers, default=1000) + 1:04d}"
 
 
@@ -233,7 +244,7 @@ async def list_lrs(request: Request):
             .values()
             .get(
                 spreadsheetId=spreadsheet_id,
-                range=f"'{SHEET_NAME}'!A10:AE509",
+                range=f"'{SHEET_NAME}'!A10:AE",
                 valueRenderOption="UNFORMATTED_VALUE",
                 dateTimeRenderOption="SERIAL_NUMBER",
             )
@@ -308,7 +319,7 @@ async def upsert_lr(record: LRRecord, request: Request):
         col_a = (
             service.spreadsheets()
             .values()
-            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:A509")
+            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:A")
             .execute()
             .get("values", [])
         )
@@ -322,13 +333,13 @@ async def upsert_lr(record: LRRecord, request: Request):
         target_row = None
         action = "created"
 
-        for i in range(500):
-            cell_val = col_a[i][0].strip() if (i < len(col_a) and col_a[i]) else ""
+        for i in range(max(500, len(col_a))):
+            cell_val = str(col_a[i][0]).strip() if (i < len(col_a) and col_a[i]) else ""
             if not record.is_new and cell_val.lower() == record.lr_number.strip().lower():
                 target_row = 10 + i
                 action = "updated"
                 break
-            if cell_val == "" and target_row is None:
+            if cell_val == "" and target_row is None and i < 500:
                 target_row = 10 + i
 
         if target_row is None:
