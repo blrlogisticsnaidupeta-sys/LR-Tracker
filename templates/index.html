@@ -179,6 +179,7 @@
       </div>
 
       <div class="flex items-center gap-2.5">
+        <span class="hidden sm:inline text-xs text-slate-300" aria-label="Signed in user">{{ username }}</span>
         {% if role in ['admin', 'editor'] %}
         <button onclick="openNewLR()"
           class="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-lg transition">
