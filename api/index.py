@@ -92,6 +92,7 @@ class LRRecord(BaseModel):
     freight_amount: Optional[str] = ""
     booking_amount: Optional[str] = ""
     advance_amount: Optional[str] = ""
+    others_amount: Optional[str] = ""
     remarks: Optional[str] = ""
     lr_image: Optional[str] = ""
     rc_book_image: Optional[str] = ""
@@ -220,7 +221,7 @@ async def list_lrs(request: Request):
             .values()
             .get(
                 spreadsheetId=spreadsheet_id,
-                range=f"'{SHEET_NAME}'!A10:AD509",
+                range=f"'{SHEET_NAME}'!A10:AE509",
                 valueRenderOption="UNFORMATTED_VALUE",
                 dateTimeRenderOption="SERIAL_NUMBER",
             )
@@ -231,7 +232,7 @@ async def list_lrs(request: Request):
         for idx, row in enumerate(rows, start=10):
             if not row or not str(row[0]).strip():
                 continue
-            padded = row[:30] + [""] * max(0, 30 - len(row))
+            padded = row[:31] + [""] * max(0, 31 - len(row))
             for column in (5, 8, 18, 19):
                 padded[column] = sheet_date_for_form(padded[column])
             padded = [str(value) if value is not None else "" for value in padded]
@@ -263,10 +264,11 @@ async def list_lrs(request: Request):
                 "booking_amount": padded[23],
                 "advance_amount": padded[24],
                 "balance_amount": padded[25],
-                "remarks": padded[26],
-                "lr_image": padded[27],
-                "rc_book_image": padded[28],
-                "pan_card_image": padded[29],
+                "others_amount": padded[26],
+                "remarks": padded[27],
+                "lr_image": padded[28],
+                "rc_book_image": padded[29],
+                "pan_card_image": padded[30],
             })
         return {"records": records, "role": user["role"]}
     except Exception as e:
@@ -339,6 +341,7 @@ async def upsert_lr(record: LRRecord, request: Request):
             to_number_or_str(record.booking_amount),
             to_number_or_str(record.advance_amount),
             z_formula,
+            to_number_or_str(record.others_amount),
             record.remarks,
             record.lr_image,
             record.rc_book_image,
@@ -347,7 +350,7 @@ async def upsert_lr(record: LRRecord, request: Request):
 
         service.spreadsheets().values().update(
             spreadsheetId=spreadsheet_id,
-            range=f"'{SHEET_NAME}'!A{target_row}:AD{target_row}",
+            range=f"'{SHEET_NAME}'!A{target_row}:AE{target_row}",
             valueInputOption="USER_ENTERED",
             body={"values": [row_values]},
         ).execute()

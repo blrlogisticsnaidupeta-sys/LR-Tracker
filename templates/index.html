@@ -358,6 +358,11 @@
           <input type="number" step="any" name="advance_amount" placeholder="0"
             class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
         </div>
+        <div>
+          <label for="others_amount" class="block text-xs font-semibold text-slate-600 mb-1">Others (₹)</label>
+          <input id="others_amount" type="number" step="any" name="others_amount" placeholder="0"
+            class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm" />
+        </div>
         <div class="sm:col-span-2">
           <label class="block text-xs font-semibold text-slate-600 mb-1">Remarks</label>
           <input type="text" name="remarks" placeholder="Checkpoint notes, toll/border updates, or POD remarks..."
@@ -368,21 +373,21 @@
           <label for="image" class="block text-xs font-semibold text-slate-600 mb-1">LR image (optional)</label>
           <input id="image" type="file" name="image" accept="image/jpeg,image/png,image/webp,image/gif"
             class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
-          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AB.</p>
+          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AC.</p>
         </div>
         <input type="hidden" name="rc_book_image" value="" />
         <div class="sm:col-span-2">
           <label for="rc_book_file" class="block text-xs font-semibold text-slate-600 mb-1">RC book of Vehicle (optional)</label>
           <input id="rc_book_file" type="file" name="rc_book_file" accept="image/jpeg,image/png,image/webp,image/gif"
             class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
-          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AC.</p>
+          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AD.</p>
         </div>
         <input type="hidden" name="pan_card_image" value="" />
         <div class="sm:col-span-2">
           <label for="pan_card_file" class="block text-xs font-semibold text-slate-600 mb-1">PAN card (optional)</label>
           <input id="pan_card_file" type="file" name="pan_card_file" accept="image/jpeg,image/png,image/webp,image/gif"
             class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
-          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AD.</p>
+          <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AE.</p>
         </div>
       </div>
 
@@ -515,6 +520,7 @@
               <th scope="col" class="px-4 py-3 whitespace-nowrap">Needs Review</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">SLA</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">Balance (₹)</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">Others (₹)</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">LR Image</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">RC Book</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">PAN Card</th>
@@ -524,7 +530,7 @@
             </tr>
           </thead>
           <tbody id="recordsBody" class="divide-y divide-slate-100">
-            <tr><td colspan="{{ 14 if role == 'admin' else 13 }}" class="px-4 py-8 text-center text-slate-400">Loading Google Sheet data...</td></tr>
+            <tr><td colspan="{{ 15 if role == 'admin' else 14 }}" class="px-4 py-8 text-center text-slate-400">Loading Google Sheet data...</td></tr>
           </tbody>
         </table>
       </div>
@@ -808,7 +814,7 @@
 
     async function loadRecords() {
       const tbody = document.getElementById("recordsBody");
-      const colSpan = USER_ROLE === "admin" ? 14 : 13;
+      const colSpan = USER_ROLE === "admin" ? 15 : 14;
       try {
         const res = await fetch("/api/lrs");
         if (res.status === 401) {
@@ -830,7 +836,7 @@
 
     function renderRecords() {
       const tbody = document.getElementById("recordsBody");
-      const colSpan = USER_ROLE === "admin" ? 14 : 13;
+      const colSpan = USER_ROLE === "admin" ? 15 : 14;
       const records = sortLedgerRecords(filterRecords(allRecords));
       document.getElementById("filterSummary").textContent = `Showing ${records.length} of ${allRecords.length} records`;
       if (!records.length) {
@@ -857,6 +863,7 @@
             <td class="px-4 py-3 text-xs font-semibold text-rose-700 whitespace-nowrap">${r.needs_review || "—"}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${r.sla_status || "—"}</td>
             <td class="px-4 py-3 font-medium whitespace-nowrap">${r.balance_amount ?? "—"}</td>
+            <td class="px-4 py-3 font-medium whitespace-nowrap">${r.others_amount === "" || r.others_amount == null ? "—" : r.others_amount}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.lr_image)}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.rc_book_image)}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.pan_card_image)}</td>
