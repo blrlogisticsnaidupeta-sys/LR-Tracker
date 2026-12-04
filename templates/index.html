@@ -423,65 +423,98 @@
           <button id="clearFilters" type="button" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Clear filters</button>
         </div>
       </div>
+      <details class="px-6 py-4 border-b border-slate-200">
+        <summary class="cursor-pointer text-sm font-semibold text-slate-700">Additional filters</summary>
+        <p class="mt-2 text-xs text-slate-500">Select the columns you need, then choose their values.</p>
+        <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2">
+                <input type="checkbox" data-filter-toggle="lr_number" aria-controls="filter-wrap-lr_number" class="accent-amber-600" /> LR Number
+              </label>
+              <div id="filter-wrap-lr_number" hidden><select id="filter-lr_number" disabled aria-label="Filter LR Number" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select></div>
+            </div>
+            <div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2">
+                <input type="checkbox" data-filter-toggle="current_status" aria-controls="filter-wrap-current_status" class="accent-amber-600" /> Status
+              </label>
+              <div id="filter-wrap-current_status" hidden><select id="filter-current_status" disabled aria-label="Filter Status" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select></div>
+            </div>
+            <div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2">
+                <input type="checkbox" data-filter-toggle="route" aria-controls="filter-wrap-route" class="accent-amber-600" /> Route
+              </label>
+              <div id="filter-wrap-route" hidden><select id="filter-route" disabled aria-label="Filter Route" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select></div>
+            </div>
+            <div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2">
+                <input type="checkbox" data-filter-toggle="consignee" aria-controls="filter-wrap-consignee" class="accent-amber-600" /> Consignee
+              </label>
+              <div id="filter-wrap-consignee" hidden><select id="filter-consignee" disabled aria-label="Filter Consignee" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select></div>
+            </div>
+            <div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2">
+                <input type="checkbox" data-filter-toggle="vehicle_no" aria-controls="filter-wrap-vehicle_no" class="accent-amber-600" /> Vehicle
+              </label>
+              <div id="filter-wrap-vehicle_no" hidden><select id="filter-vehicle_no" disabled aria-label="Filter Vehicle" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select></div>
+            </div>
+            <div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2">
+                <input type="checkbox" data-filter-toggle="date" aria-controls="filter-wrap-date" class="accent-amber-600" /> ETA / Delivery
+              </label>
+              <div id="filter-wrap-date" hidden><select id="filter-date" disabled aria-label="Filter ETA / Delivery" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select></div>
+            </div>
+            <div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2">
+                <input type="checkbox" data-filter-toggle="needs_review" aria-controls="filter-wrap-needs_review" class="accent-amber-600" /> Needs Review
+              </label>
+              <div id="filter-wrap-needs_review" hidden><select id="filter-needs_review" disabled aria-label="Filter Needs Review" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select></div>
+            </div>
+            <div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2">
+                <input type="checkbox" data-filter-toggle="sla_status" aria-controls="filter-wrap-sla_status" class="accent-amber-600" /> SLA
+              </label>
+              <div id="filter-wrap-sla_status" hidden><select id="filter-sla_status" disabled aria-label="Filter SLA" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select></div>
+            </div>
+            <div>
+              <label class="flex items-center gap-2 text-xs font-semibold text-slate-600 mb-2">
+                <input type="checkbox" data-filter-toggle="balance_amount" aria-controls="filter-wrap-balance_amount" class="accent-amber-600" /> Balance (₹)
+              </label>
+              <div id="filter-wrap-balance_amount" hidden><select id="filter-balance_amount" disabled aria-label="Filter Balance (₹)" class="w-full rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
+                  <option value="">All values</option>
+                </select></div>
+            </div>
+        </div>
+      </details>
       <div class="overflow-x-auto">
         <table class="min-w-full text-sm text-left">
           <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] uppercase tracking-wider">
             <tr>
-              <th scope="col" class="px-4 py-3">
-                <label for="filter-lr_number" class="block mb-2">LR Number</label>
-                <select id="filter-lr_number" aria-label="Filter LR Number" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
-                  <option value="">All values</option>
-                </select>
-              </th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">LR Number</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">LR Date</th>
-              <th scope="col" class="px-4 py-3">
-                <label for="filter-current_status" class="block mb-2">Status</label>
-                <select id="filter-current_status" aria-label="Filter Status" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
-                  <option value="">All values</option>
-                </select>
-              </th>
-              <th scope="col" class="px-4 py-3">
-                <label for="filter-route" class="block mb-2">Route</label>
-                <select id="filter-route" aria-label="Filter Route" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
-                  <option value="">All values</option>
-                </select>
-              </th>
-              <th scope="col" class="px-4 py-3">
-                <label for="filter-consignee" class="block mb-2">Consignee</label>
-                <select id="filter-consignee" aria-label="Filter Consignee" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
-                  <option value="">All values</option>
-                </select>
-              </th>
-              <th scope="col" class="px-4 py-3">
-                <label for="filter-vehicle_no" class="block mb-2">Vehicle</label>
-                <select id="filter-vehicle_no" aria-label="Filter Vehicle" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
-                  <option value="">All values</option>
-                </select>
-              </th>
-              <th scope="col" class="px-4 py-3">
-                <label for="filter-date" class="block mb-2">ETA / Delivery</label>
-                <select id="filter-date" aria-label="Filter ETA / Delivery" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
-                  <option value="">All values</option>
-                </select>
-              </th>
-              <th scope="col" class="px-4 py-3">
-                <label for="filter-needs_review" class="block mb-2">Needs Review</label>
-                <select id="filter-needs_review" aria-label="Filter Needs Review" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
-                  <option value="">All values</option>
-                </select>
-              </th>
-              <th scope="col" class="px-4 py-3">
-                <label for="filter-sla_status" class="block mb-2">SLA</label>
-                <select id="filter-sla_status" aria-label="Filter SLA" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
-                  <option value="">All values</option>
-                </select>
-              </th>
-              <th scope="col" class="px-4 py-3">
-                <label for="filter-balance_amount" class="block mb-2">Balance (₹)</label>
-                <select id="filter-balance_amount" aria-label="Filter Balance (₹)" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
-                  <option value="">All values</option>
-                </select>
-              </th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">Status</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">Route</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">Consignee</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">Vehicle</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">ETA / Delivery</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">Needs Review</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">SLA</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">Balance (₹)</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">LR Image</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">RC Book</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">PAN Card</th>
@@ -626,6 +659,16 @@
     filterFields.forEach(([key]) => {
       document.getElementById(`filter-${key}`).addEventListener("change", renderRecords);
     });
+    document.querySelectorAll("[data-filter-toggle]").forEach(toggle => {
+      toggle.addEventListener("change", () => {
+        const key = toggle.dataset.filterToggle;
+        const select = document.getElementById(`filter-${key}`);
+        document.getElementById(`filter-wrap-${key}`).hidden = !toggle.checked;
+        select.disabled = !toggle.checked;
+        if (!toggle.checked) select.value = "";
+        renderRecords();
+      });
+    });
     function filterRecords(records) {
       const filters = filterFields.map(([key, , value]) => [
         document.getElementById(`filter-${key}`).value, value
@@ -637,6 +680,11 @@
     }
     document.getElementById("clearFilters").addEventListener("click", () => {
       document.getElementById("filter-month").value = "";
+      document.querySelectorAll("[data-filter-toggle]").forEach(toggle => {
+        toggle.checked = false;
+        document.getElementById(`filter-wrap-${toggle.dataset.filterToggle}`).hidden = true;
+        document.getElementById(`filter-${toggle.dataset.filterToggle}`).disabled = true;
+      });
       filterFields.forEach(([key]) => { document.getElementById(`filter-${key}`).value = ""; });
       renderRecords();
     });
