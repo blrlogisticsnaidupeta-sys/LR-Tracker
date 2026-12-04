@@ -433,24 +433,36 @@
 
     <!-- LIVE SHEET DATA TABLE -->
     <div class="bg-white shadow-sm border border-slate-200/90 rounded-2xl overflow-hidden mb-8">
-      <div class="px-6 py-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+      <div class="px-5 sm:px-6 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
         <div>
-          <h2 class="font-bold text-slate-900">Live LR Traffic Ledger</h2>
-          <p class="text-xs text-slate-500">Synced directly with Google Sheets · LR Traffic Tracker</p>
+          <div class="flex flex-wrap items-center gap-3">
+            <h2 class="font-bold text-slate-900">Live LR Traffic Ledger</h2>
+            <span id="filterSummary" role="status" aria-live="polite" class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">Loading records...</span>
+          </div>
+          <p class="text-xs text-slate-500 mt-1.5">Google Sheets · LR Traffic Tracker</p>
         </div>
-        <button onclick="loadRecords()"
-          class="px-3.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold rounded-lg transition">
-          Refresh Data
-        </button>
-      </div>
-      <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/50">
-        <div class="flex flex-wrap items-end justify-between gap-3">
-          <p id="filterSummary" role="status" aria-live="polite" class="text-xs text-slate-500">Loading records...</p>
-          <button id="clearFilters" type="button" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Clear filters</button>
+        <div class="flex items-center gap-2">
+          <button id="toggleLedgerFilters" type="button" aria-controls="ledgerFilterPanel" aria-expanded="false"
+            class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 focus-visible:outline-amber-600">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M7 12h10M10 17h4"/></svg>
+            Filters <span id="ledgerFilterCount" hidden class="rounded-full bg-amber-100 text-amber-900 px-1.5 py-0.5 text-[10px]">0</span>
+          </button>
+          <button id="refreshLedger" type="button" onclick="loadRecords()"
+            class="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/></svg>
+            Refresh
+          </button>
         </div>
       </div>
-      <details class="px-6 py-4 border-b border-slate-200">
-        <summary class="cursor-pointer text-sm font-semibold text-slate-700">Additional filters</summary>
+      <div id="ledgerActiveFilters" hidden class="px-5 sm:px-6 py-3 border-b border-slate-200 bg-amber-50/40">
+        <div class="flex flex-wrap items-center gap-2">
+          <span class="text-[11px] font-semibold text-slate-500">Filtered by</span>
+          <div id="ledgerFilterChips" class="flex flex-wrap gap-2"></div>
+          <button id="clearFilters" type="button" class="ml-auto text-xs font-semibold text-amber-800 hover:underline">Clear all</button>
+        </div>
+      </div>
+      <div id="ledgerFilterPanel" hidden class="px-5 sm:px-6 py-4 border-b border-slate-200 bg-slate-50/70">
+        <h3 class="text-xs font-bold text-slate-800">Filter columns</h3>
         <p class="mt-2 text-xs text-slate-500">Select the columns you need, then choose their values.</p>
         <div class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
             <div>
@@ -526,7 +538,7 @@
                 </select></div>
             </div>
         </div>
-      </details>
+      </div>
       <div class="overflow-x-auto">
         <table class="min-w-full text-sm text-left">
           <thead class="bg-slate-50 border-b border-slate-200 text-slate-600 text-[11px] uppercase tracking-wider">
@@ -661,6 +673,29 @@
         const am = lrMonth(a), bm = lrMonth(b);
         if (am !== bm) return am === "undated" ? 1 : bm === "undated" ? -1 : bm.localeCompare(am);
         return String(a.lr_number ?? "").localeCompare(String(b.lr_number ?? ""), undefined, {numeric: true, sensitivity: "base"});
+      });
+    }
+    document.getElementById("toggleLedgerFilters").addEventListener("click", () => {
+      const panel = document.getElementById("ledgerFilterPanel");
+      panel.hidden = !panel.hidden;
+      document.getElementById("toggleLedgerFilters").setAttribute("aria-expanded", String(!panel.hidden));
+    });
+    function renderFilterToolbar() {
+      const selected = filterFields.map(([key, label]) => ({key, label, value: document.getElementById(`filter-${key}`).value})).filter(item => item.value);
+      const month = document.getElementById("analysisMonth").value;
+      if (month) selected.unshift({key: "month", label: "LR month", value: monthLabel(month)});
+      const badge = document.getElementById("ledgerFilterCount"); badge.textContent = selected.length; badge.hidden = !selected.length;
+      document.getElementById("ledgerActiveFilters").hidden = !selected.length;
+      const chips = document.getElementById("ledgerFilterChips"); chips.replaceChildren();
+      selected.forEach(({key, label, value}) => {
+        const chip = document.createElement("button"); chip.type = "button";
+        chip.className = "inline-flex items-center gap-2 rounded-full border border-amber-200 bg-white px-2.5 py-1 text-xs text-slate-700 hover:bg-amber-100";
+        chip.textContent = `${label}: ${value} ×`; chip.setAttribute("aria-label", `Remove ${label} filter: ${value}`);
+        chip.addEventListener("click", () => {
+          document.getElementById(key === "month" ? "analysisMonth" : `filter-${key}`).value = "";
+          renderRecords();
+        });
+        chips.append(chip);
       });
     }
     document.getElementById("analysisMonth").addEventListener("change", renderRecords);
@@ -933,6 +968,9 @@
     async function loadRecords() {
       const tbody = document.getElementById("recordsBody");
       const colSpan = USER_ROLE === "admin" ? 15 : 14;
+      const refreshButton = document.getElementById("refreshLedger");
+      refreshButton.disabled = true;
+      refreshButton.setAttribute("aria-busy", "true");
       try {
         const res = await fetch("/api/lrs", {cache: "no-store"});
         if (res.status === 401) {
@@ -952,6 +990,9 @@
       } catch (err) {
         document.getElementById("filterSummary").textContent = "Unable to load records.";
         tbody.textContent = err.message;
+      } finally {
+        refreshButton.disabled = false;
+        refreshButton.removeAttribute("aria-busy");
       }
     }
 
@@ -960,6 +1001,7 @@
       const colSpan = USER_ROLE === "admin" ? 15 : 14;
       const records = sortLedgerRecords(filterRecords(allRecords));
       renderDashboard(records);
+      renderFilterToolbar();
       document.getElementById("filterSummary").textContent = `Showing ${records.length} of ${allRecords.length} records`;
       if (!records.length) {
         tbody.innerHTML = `<tr><td colspan="${colSpan}" class="px-4 py-8 text-center text-slate-400">${allRecords.length ? "No records match your filters." : "No LR records found."}</td></tr>`;
