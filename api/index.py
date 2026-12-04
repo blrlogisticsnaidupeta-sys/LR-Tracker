@@ -282,7 +282,11 @@ async def list_lrs(request: Request):
                 "rc_book_image": padded[29],
                 "pan_card_image": padded[30],
             })
-        return {"records": records, "role": user["role"]}
+        return {
+            "records": records,
+            "role": user["role"],
+            "next_lr_number": next_lr_number([row[0] for row in rows if row], entry_today()[:4]),
+        }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

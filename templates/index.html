@@ -609,6 +609,7 @@
     let allRecords = [];
     let editingRecord = false;
     let recordsLoaded = false;
+    let nextLRNumber = "";
 
     // Match the values displayed in each ledger column, including delivery's ETA fallback.
     const filterFields = [
@@ -723,14 +724,13 @@
       }).formatToParts(new Date());
       const part = type => parts.find(p => p.type === type).value;
       const today = `${part("year")}-${part("month")}-${part("day")}`;
-      const prefix = `BLR-${part("year")}-`;
-      const numbers = allRecords.map(r => String(r.lr_number || "").trim().match(/^BLR-\d{4}-(\d+)$/i))
-        .filter(Boolean).map(match => Number(match[1]));
-      form.elements.lr_number.value = recordsLoaded ? `${prefix}${String((numbers.length ? Math.max(...numbers) : 1000) + 1).padStart(4, "0")}` : "";
+      form.elements.lr_number.value = recordsLoaded ? nextLRNumber : "";
       if (!form.elements.lr_date.value) form.elements.lr_date.value = today;
     }
 
     async function openNewLR() {
+      recordsLoaded = false;
+      nextLRNumber = "";
       resetForm();
       const form = document.getElementById("lrForm");
       form.hidden = false;
@@ -852,7 +852,7 @@
       const tbody = document.getElementById("recordsBody");
       const colSpan = USER_ROLE === "admin" ? 15 : 14;
       try {
-        const res = await fetch("/api/lrs");
+        const res = await fetch("/api/lrs", {cache: "no-store"});
         if (res.status === 401) {
           window.location.reload();
           return;
@@ -860,6 +860,7 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Failed to load sheet");
         allRecords = data.records || [];
+        nextLRNumber = data.next_lr_number || "";
         recordsLoaded = true;
         newEntryDefaults();
         updateKPIs(allRecords);
