@@ -116,7 +116,7 @@ def next_lr_number(existing, year):
     numbers = []
     for value in existing:
         normalized = re.sub(r"\s+", "", str(value)).translate(str.maketrans("‐‑‒–—−", "------"))
-        match = re.fullmatch(r"BLR-\d{4}-(\d+)", normalized, re.IGNORECASE)
+        match = re.fullmatch(r"BLR-?\d{4}-(\d+)", normalized, re.IGNORECASE)
         if match:
             numbers.append(int(match.group(1)))
     return f"{prefix}{max(numbers, default=1000) + 1:04d}"

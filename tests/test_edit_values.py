@@ -16,6 +16,9 @@ class EditValuesTest(unittest.TestCase):
         scope = {'re': re}
         exec(compile(ast.Module(body=[helper], type_ignores=[]), 'number-helper', 'exec'), scope)
         self.assertEqual(scope['next_lr_number'](['BLR-2026-1010', 'BLR-2026-1014'], 2026), 'BLR-2026-1015')
+        # The recording shows a space after BLR on the latest saved record.
+        self.assertEqual(scope['next_lr_number'](['BLR-2026-1013', 'BLR 2026-1014'], 2026), 'BLR-2026-1015')
+        self.assertEqual(scope['next_lr_number'](['BLR-2026-1013', 'BLR\u00a02026-1014'], 2026), 'BLR-2026-1015')
         self.assertEqual(scope['next_lr_number'](['BLR-2026-1013', ' BLR – 2026 – 1014 '], 2026), 'BLR-2026-1015')
         self.assertEqual(scope['next_lr_number']([''] * 501 + ['BLR-2026-1014'], 2026), 'BLR-2026-1015')
 
