@@ -412,7 +412,13 @@
         </button>
       </div>
       <div class="px-6 py-4 border-b border-slate-200 bg-slate-50/50">
-        <div class="flex items-center justify-between gap-3">
+        <div class="flex flex-wrap items-end justify-between gap-3">
+          <div>
+            <label for="filter-month" class="block text-xs font-semibold text-slate-600 mb-1">LR Date month</label>
+            <select id="filter-month" class="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm">
+              <option value="">All months</option>
+            </select>
+          </div>
           <p id="filterSummary" role="status" aria-live="polite" class="text-xs text-slate-500">Loading records...</p>
           <button id="clearFilters" type="button" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Clear filters</button>
         </div>
@@ -427,6 +433,7 @@
                   <option value="">All values</option>
                 </select>
               </th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">LR Date</th>
               <th scope="col" class="px-4 py-3">
                 <label for="filter-current_status" class="block mb-2">Status</label>
                 <select id="filter-current_status" aria-label="Filter Status" class="w-full min-w-[130px] max-w-[220px] rounded-lg border border-slate-300 bg-white px-2 py-1.5 text-xs font-normal normal-case tracking-normal">
@@ -484,7 +491,7 @@
             </tr>
           </thead>
           <tbody id="recordsBody" class="divide-y divide-slate-100">
-            <tr><td colspan="{{ 13 if role == 'admin' else 12 }}" class="px-4 py-8 text-center text-slate-400">Loading Google Sheet data...</td></tr>
+            <tr><td colspan="{{ 14 if role == 'admin' else 13 }}" class="px-4 py-8 text-center text-slate-400">Loading Google Sheet data...</td></tr>
           </tbody>
         </table>
       </div>
@@ -572,8 +579,38 @@
       ["sla_status", "SLA", r => r.sla_status],
       ["balance_amount", "Balance (₹)", r => r.balance_amount],
     ];
+    function lrMonth(record) {
+      const date = editFieldValue({type: "date", dataset: {}}, record.lr_date).trim();
+      const match = date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!match) return "undated";
+      const year = Number(match[1]), month = Number(match[2]), day = Number(match[3]);
+      const parsed = new Date(Date.UTC(year, month - 1, day));
+      return parsed.getUTCFullYear() === year && parsed.getUTCMonth() === month - 1 && parsed.getUTCDate() === day
+        ? `${match[1]}-${match[2]}` : "undated";
+    }
+    function monthLabel(month) {
+      if (month === "undated") return "Missing / invalid LR Date";
+      return new Intl.DateTimeFormat("en-IN", {month: "long", year: "numeric", timeZone: "UTC"})
+        .format(new Date(`${month}-01T00:00:00Z`));
+    }
+    function sortLedgerRecords(records) {
+      return [...records].sort((a, b) => {
+        const am = lrMonth(a), bm = lrMonth(b);
+        if (am !== bm) return am === "undated" ? 1 : bm === "undated" ? -1 : bm.localeCompare(am);
+        return String(a.lr_number ?? "").localeCompare(String(b.lr_number ?? ""), undefined, {numeric: true, sensitivity: "base"});
+      });
+    }
+    document.getElementById("filter-month").addEventListener("change", renderRecords);
     const displayFilterValue = value => String(value ?? "").trim() || "—";
     function populateFilters() {
+      const monthSelect = document.getElementById("filter-month");
+      const selectedMonth = monthSelect.value;
+      const months = [...new Set(allRecords.map(lrMonth))];
+      if (selectedMonth && !months.includes(selectedMonth)) months.push(selectedMonth);
+      months.sort((a, b) => a === b ? 0 : a === "undated" ? 1 : b === "undated" ? -1 : b.localeCompare(a));
+      monthSelect.replaceChildren(new Option("All months", ""));
+      months.forEach(month => monthSelect.add(new Option(monthLabel(month), month)));
+      monthSelect.value = selectedMonth;
       filterFields.forEach(([key, , value]) => {
         const select = document.getElementById(`filter-${key}`);
         const selected = select.value;
@@ -593,11 +630,13 @@
       const filters = filterFields.map(([key, , value]) => [
         document.getElementById(`filter-${key}`).value, value
       ]);
-      return records.filter(record => filters.every(([query, value]) =>
+      const month = document.getElementById("filter-month").value;
+      return records.filter(record => (!month || lrMonth(record) === month) && filters.every(([query, value]) =>
         !query || displayFilterValue(value(record)) === query
       ));
     }
     document.getElementById("clearFilters").addEventListener("click", () => {
+      document.getElementById("filter-month").value = "";
       filterFields.forEach(([key]) => { document.getElementById(`filter-${key}`).value = ""; });
       renderRecords();
     });
@@ -721,7 +760,7 @@
 
     async function loadRecords() {
       const tbody = document.getElementById("recordsBody");
-      const colSpan = USER_ROLE === "admin" ? 13 : 12;
+      const colSpan = USER_ROLE === "admin" ? 14 : 13;
       try {
         const res = await fetch("/api/lrs");
         if (res.status === 401) {
@@ -743,16 +782,25 @@
 
     function renderRecords() {
       const tbody = document.getElementById("recordsBody");
-      const colSpan = USER_ROLE === "admin" ? 13 : 12;
-      const records = filterRecords(allRecords);
+      const colSpan = USER_ROLE === "admin" ? 14 : 13;
+      const records = sortLedgerRecords(filterRecords(allRecords));
       document.getElementById("filterSummary").textContent = `Showing ${records.length} of ${allRecords.length} records`;
       if (!records.length) {
         tbody.innerHTML = `<tr><td colspan="${colSpan}" class="px-4 py-8 text-center text-slate-400">${allRecords.length ? "No records match your filters." : "No LR records found."}</td></tr>`;
         return;
       }
-        tbody.innerHTML = records.map(r => `
+        const counts = new Map();
+        records.forEach(record => counts.set(lrMonth(record), (counts.get(lrMonth(record)) || 0) + 1));
+        let previousMonth = null;
+        tbody.innerHTML = records.map(r => {
+          const month = lrMonth(r);
+          const heading = month !== previousMonth
+            ? `<tr class="bg-slate-100"><th scope="rowgroup" colspan="${colSpan}" class="px-4 py-3 font-bold text-slate-800">${monthLabel(month)} · ${counts.get(month)} records</th></tr>` : "";
+          previousMonth = month;
+          return `${heading}
           <tr class="hover:bg-amber-50/40 transition">
             <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">${r.lr_number}</td>
+            <td class="px-4 py-3 text-xs whitespace-nowrap">${r.lr_date || "—"}</td>
             <td class="px-4 py-3 whitespace-nowrap">${statusBadge(r.current_status)}</td>
             <td class="px-4 py-3 whitespace-nowrap">${r.origin || "—"} → ${r.destination || "—"}</td>
             <td class="px-4 py-3">${r.consignee || "—"}</td>
@@ -771,7 +819,8 @@
               </button>
             </td>` : ""}
           </tr>
-        `).join("");
+        `;
+        }).join("");
     }
 
     const lrForm = document.getElementById("lrForm");
