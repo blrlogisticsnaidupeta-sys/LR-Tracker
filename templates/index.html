@@ -225,7 +225,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-slate-100">
         <div>
           <h2 class="text-base font-bold text-slate-900">LR Dispatch & Billing Entry</h2>
-          <p class="text-xs text-slate-500">Enter a new LR Number to append to the next open row, or select Edit on a row to update.</p>
+          <p class="text-xs text-slate-500">LR Number is generated automatically for new entries. Select Edit on a row to update.</p>
         </div>
         <span class="text-xs text-slate-400">Formulas in Review, Transit, SLA & Balance auto-sync</span>
       </div>
@@ -233,7 +233,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">LR Number *</label>
-          <input type="text" name="lr_number" required placeholder="BLR-2026-1007"
+          <input type="text" name="lr_number" required readonly placeholder="Generated automatically"
             class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none" />
         </div>
         <div>
@@ -605,6 +605,8 @@
   <script>
     const USER_ROLE = "{{ role }}";
     let allRecords = [];
+    let editingRecord = false;
+    let recordsLoaded = false;
 
     // Match the values displayed in each ledger column, including delivery's ETA fallback.
     const filterFields = [
@@ -711,7 +713,23 @@
       box.classList.remove("hidden");
     }
 
+    function newEntryDefaults() {
+      const form = document.getElementById("lrForm");
+      if (!form || editingRecord) return;
+      const parts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Kolkata", year: "numeric", month: "2-digit", day: "2-digit"
+      }).formatToParts(new Date());
+      const part = type => parts.find(p => p.type === type).value;
+      const today = `${part("year")}-${part("month")}-${part("day")}`;
+      const prefix = `BLR-${part("year")}-`;
+      const numbers = allRecords.map(r => String(r.lr_number || "").match(new RegExp(`^${prefix}(\\d+)$`, "i")))
+        .filter(Boolean).map(match => Number(match[1]));
+      form.elements.lr_number.value = recordsLoaded ? `${prefix}${String(Math.max(1000, ...numbers) + 1).padStart(4, "0")}` : "";
+      if (!form.elements.lr_date.value) form.elements.lr_date.value = today;
+    }
+
     function resetForm() {
+      editingRecord = false;
       const form = document.getElementById("lrForm");
       if (form) {
         form.reset();
@@ -722,6 +740,7 @@
           delete field.dataset.dateFallback;
         });
       }
+      newEntryDefaults();
       document.getElementById("alertBox").classList.add("hidden");
     }
 
@@ -749,6 +768,7 @@
       if (USER_ROLE !== "admin") return;
       const rec = allRecords.find(r => r.lr_number === lrNumber);
       if (!rec) return;
+      editingRecord = true;
       const form = document.getElementById("lrForm");
       form.reset();
       form.querySelectorAll("[data-existing-option]").forEach(option => option.remove());
@@ -824,6 +844,8 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Failed to load sheet");
         allRecords = data.records || [];
+        recordsLoaded = true;
+        newEntryDefaults();
         updateKPIs(allRecords);
         populateFilters();
 
@@ -888,6 +910,7 @@
 
         const formData = new FormData(e.target);
         const payload = Object.fromEntries(formData.entries());
+        payload.is_new = !editingRecord;
         const attachments = [
           ["image", "lr_image", "LR image"],
           ["rc_book_file", "rc_book_image", "RC book"],
@@ -924,6 +947,7 @@
           if (!res.ok) throw new Error(data.detail || "Save failed");
 
           const message = `Saved! LR ${data.lr_number} was ${data.action} at Row ${data.row}.${uploadedImageUrl ? " Attachment image URLs saved." : ""}`;
+          resetForm();
           showAlert(message);
           await loadRecords();
         } catch (err) {
@@ -938,6 +962,7 @@
       });
     }
 
+    newEntryDefaults();
     loadRecords();
   </script>
   {% endif %}

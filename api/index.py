@@ -3,7 +3,7 @@ import json
 import secrets
 import re
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
@@ -70,7 +70,8 @@ class LoginRequest(BaseModel):
 
 
 class LRRecord(BaseModel):
-    lr_number: str
+    lr_number: str = ""
+    is_new: bool = False
     current_status: str = "In Transit"
     owner: Optional[str] = ""
     origin: Optional[str] = ""
@@ -97,6 +98,17 @@ class LRRecord(BaseModel):
     lr_image: Optional[str] = ""
     rc_book_image: Optional[str] = ""
     pan_card_image: Optional[str] = ""
+
+
+def entry_today():
+    return datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+
+
+def next_lr_number(existing, year):
+    prefix = f"BLR-{year}-"
+    numbers = [int(match.group(1)) for value in existing
+               if (match := re.fullmatch(re.escape(prefix) + r"(\d+)", str(value).strip(), re.IGNORECASE))]
+    return f"{prefix}{max(numbers, default=1000) + 1:04d}"
 
 
 def build_row_formulas(row_num: int):
@@ -297,12 +309,18 @@ async def upsert_lr(record: LRRecord, request: Request):
             .get("values", [])
         )
 
+        if record.is_new:
+            record.lr_number = next_lr_number([row[0] for row in col_a if row], entry_today()[:4])
+            record.lr_date = record.lr_date or entry_today()
+        elif not record.lr_number.strip():
+            raise HTTPException(status_code=400, detail="LR Number is required for an existing entry.")
+
         target_row = None
         action = "created"
 
         for i in range(500):
             cell_val = col_a[i][0].strip() if (i < len(col_a) and col_a[i]) else ""
-            if cell_val.lower() == record.lr_number.strip().lower():
+            if not record.is_new and cell_val.lower() == record.lr_number.strip().lower():
                 target_row = 10 + i
                 action = "updated"
                 break
