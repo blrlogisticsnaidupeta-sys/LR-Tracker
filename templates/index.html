@@ -176,7 +176,7 @@
 
       <div class="flex items-center gap-2.5">
         {% if role == 'admin' %}
-        <button onclick="resetForm()"
+        <button onclick="openNewLR()"
           class="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-lg transition">
           + New LR
         </button>
@@ -221,7 +221,7 @@
 
     {% if role == 'admin' %}
     <!-- ENTRY / UPDATE FORM (ADMIN ONLY) -->
-    <form id="lrForm" class="bg-white shadow-sm border border-slate-200/90 rounded-2xl p-6 mb-8">
+    <form id="lrForm" hidden class="bg-white shadow-sm border border-slate-200/90 rounded-2xl p-6 mb-8">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-slate-100">
         <div>
           <h2 class="text-base font-bold text-slate-900">LR Dispatch & Billing Entry</h2>
@@ -396,6 +396,8 @@
           class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-xl transition">
           Reset
         </button>
+        <button type="button" onclick="closeEntryForm()"
+          class="px-4 py-2.5 bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold rounded-xl">Cancel</button>
         <button type="submit" id="submitBtn"
           class="px-7 py-2.5 bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold rounded-xl shadow-sm transition">
           Save
@@ -722,10 +724,23 @@
       const part = type => parts.find(p => p.type === type).value;
       const today = `${part("year")}-${part("month")}-${part("day")}`;
       const prefix = `BLR-${part("year")}-`;
-      const numbers = allRecords.map(r => String(r.lr_number || "").match(new RegExp(`^${prefix}(\\d+)$`, "i")))
+      const numbers = allRecords.map(r => String(r.lr_number || "").trim().match(/^BLR-\d{4}-(\d+)$/i))
         .filter(Boolean).map(match => Number(match[1]));
-      form.elements.lr_number.value = recordsLoaded ? `${prefix}${String(Math.max(1000, ...numbers) + 1).padStart(4, "0")}` : "";
+      form.elements.lr_number.value = recordsLoaded ? `${prefix}${String((numbers.length ? Math.max(...numbers) : 1000) + 1).padStart(4, "0")}` : "";
       if (!form.elements.lr_date.value) form.elements.lr_date.value = today;
+    }
+
+    async function openNewLR() {
+      resetForm();
+      const form = document.getElementById("lrForm");
+      form.hidden = false;
+      form.scrollIntoView({behavior: "smooth", block: "start"});
+      await loadRecords();
+    }
+
+    function closeEntryForm() {
+      resetForm();
+      document.getElementById("lrForm").hidden = true;
     }
 
     function resetForm() {
@@ -770,6 +785,7 @@
       if (!rec) return;
       editingRecord = true;
       const form = document.getElementById("lrForm");
+      form.hidden = false;
       form.reset();
       form.querySelectorAll("[data-existing-option]").forEach(option => option.remove());
       Array.from(form.elements).forEach(field => {
@@ -947,7 +963,7 @@
           if (!res.ok) throw new Error(data.detail || "Save failed");
 
           const message = `Saved! LR ${data.lr_number} was ${data.action} at Row ${data.row}.${uploadedImageUrl ? " Attachment image URLs saved." : ""}`;
-          resetForm();
+          closeEntryForm();
           showAlert(message);
           await loadRecords();
         } catch (err) {

@@ -107,7 +107,7 @@ def entry_today():
 def next_lr_number(existing, year):
     prefix = f"BLR-{year}-"
     numbers = [int(match.group(1)) for value in existing
-               if (match := re.fullmatch(re.escape(prefix) + r"(\d+)", str(value).strip(), re.IGNORECASE))]
+               if (match := re.fullmatch(r"BLR-\d{4}-(\d+)", str(value).strip(), re.IGNORECASE))]
     return f"{prefix}{max(numbers, default=1000) + 1:04d}"
 
 
