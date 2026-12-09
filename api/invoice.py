@@ -1,0 +1,75 @@
+"""PDF invoices on the supplied BLR letterhead."""
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
+from io import BytesIO
+from pathlib import Path
+from xml.sax.saxutils import escape
+
+import fitz
+from reportlab.lib import colors
+from reportlab.lib.styles import ParagraphStyle
+from reportlab.platypus import Paragraph, Table, TableStyle
+from reportlab.pdfgen import canvas
+
+LETTERHEAD = Path(__file__).resolve().parent.parent / 'assets' / 'blr-letterhead.pdf'
+
+
+def invoice_amounts(value):
+    text = str(value or '').replace(',', '').replace('₹', '').strip()
+    try:
+        freight = Decimal(text)
+    except InvalidOperation:
+        raise ValueError('Enter a valid freight amount before generating an invoice.')
+    if not freight.is_finite() or freight <= 0:
+        raise ValueError('Freight amount must be greater than zero to generate an invoice.')
+    freight = freight.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    gst = (freight * Decimal('0.18')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    return freight, gst, freight + gst
+
+
+def build_invoice(record, bill_to, invoice_date):
+    if bill_to not in ('consignor', 'consignee'):
+        raise ValueError('Choose consignor or consignee for billing.')
+    freight, gst, total = invoice_amounts(record.get('freight_amount'))
+    recipient = str(record.get(bill_to) or '').strip()
+    if not recipient:
+        raise ValueError(f'Add the {bill_to} name to this LR before generating its invoice.')
+    lr = str(record['lr_number'])
+    background = fitz.open(LETTERHEAD)
+    width, height = background[0].rect.width, background[0].rect.height
+    stream = BytesIO()
+    pdf = canvas.Canvas(stream, pagesize=(width, height))
+    pdf.setTitle(f'Invoice - {lr}')
+    navy = colors.HexColor('#14264b')
+    muted = colors.HexColor('#64748b')
+    style = ParagraphStyle('invoice', fontName='Helvetica', fontSize=10, leading=14, textColor=navy)
+    small = ParagraphStyle('small', parent=style, fontSize=9, leading=12)
+    def text(value, sty=style):
+        return Paragraph(escape(str(value or '-')), sty)
+    def table(rows, top, widths, header=False):
+        item = Table(rows, colWidths=widths, hAlign='LEFT')
+        rules = [('VALIGN',(0,0),(-1,-1),'TOP'), ('LEFTPADDING',(0,0),(-1,-1),10), ('RIGHTPADDING',(0,0),(-1,-1),10), ('TOPPADDING',(0,0),(-1,-1),8), ('BOTTOMPADDING',(0,0),(-1,-1),8), ('BACKGROUND',(0,0),(-1,-1),colors.white), ('LINEBELOW',(0,0),(-1,-1),.4,colors.HexColor('#e2e8f0'))]
+        if header:
+            rules += [('BACKGROUND',(0,0),(-1,0),colors.HexColor('#eef2f7'))]
+        item.setStyle(TableStyle(rules))
+        _, h = item.wrap(width-64, height)
+        if top + h > 560:
+            raise ValueError('Invoice details are too long for the letterhead. Shorten the party or shipment details.')
+        item.drawOn(pdf,32,height-top-h)
+        return top+h
+    pdf.setFillColor(navy); pdf.setFont('Helvetica-Bold',22); pdf.drawString(32,height-149,'INVOICE')
+    pdf.setFont('Helvetica',9); pdf.setFillColor(muted)
+    pdf.drawRightString(width-32,height-140,f'Invoice: INV-{lr}')
+    pdf.drawRightString(width-32,height-156,f'Date: {invoice_date}')
+    top=table([[text(f'BILL TO ({bill_to.upper()})',small),text('SHIPMENT REFERENCE',small)], [text(recipient),text(f'LR: {lr}\nLR Date: {record.get("lr_date") or "-"}')]],174,[270,width-334])
+    top=table([[text('Origin: '+str(record.get('origin') or '-'),small),text('Destination: '+str(record.get('destination') or '-'),small)], [text('Vehicle: '+str(record.get('vehicle_no') or '-'),small),text('Goods: '+str(record.get('material_goods') or '-'),small)]],top+8,[270,width-334])
+    top=table([[text('DESCRIPTION',small),text('AMOUNT (INR)',small)], [text('Freight charges'),text(f'{freight:,.2f}')], [text('GST @ 18%'),text(f'{gst:,.2f}')], [text('TOTAL PAYABLE'),text(f'{total:,.2f}')]],top+16,[370,width-434],True)
+    pdf.setFillColor(muted);pdf.setFont('Helvetica',8)
+    pdf.drawString(42,height-top-20,'Currency: INR | Total = Freight + GST at 18%.')
+    pdf.setFillColor(navy);pdf.setFont('Helvetica-Bold',9)
+    pdf.drawRightString(width-42,height-top-50,'For BLR Enterprises')
+    pdf.save()
+    overlay = fitz.open(stream=stream.getvalue(),filetype='pdf')
+    background[0].show_pdf_page(background[0].rect,overlay,0)
+    result = background.tobytes(garbage=4,deflate=True)
+    overlay.close();background.close()
+    return result

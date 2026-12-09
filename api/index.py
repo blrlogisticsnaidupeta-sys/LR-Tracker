@@ -6,7 +6,7 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Optional
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
 from pydantic import BaseModel
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
@@ -14,6 +14,7 @@ from google.oauth2.credentials import Credentials
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from vercel import blob
+from api.invoice import build_invoice
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
@@ -523,6 +524,24 @@ async def list_lrs(request: Request):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.get("/api/lrs/invoice")
+async def download_invoice(request: Request, row_num: int, bill_to: str = "consignor"):
+    if bill_to not in {"consignor", "consignee"}:
+        raise HTTPException(status_code=400, detail="Choose consignor or consignee for billing.")
+    data = await list_lrs(request)
+    record = next((item for item in data["records"] if item["row_num"] == row_num), None)
+    if record is None:
+        raise HTTPException(status_code=404, detail="LR record no longer exists. Refresh the ledger.")
+    try:
+        content = build_invoice(record, bill_to, entry_today())
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    filename = re.sub(r"[^A-Za-z0-9._-]+", "-", record["lr_number"])
+    return Response(content, media_type="application/pdf", headers={
+        "Content-Disposition": f'attachment; filename="Invoice-{filename}.pdf"'
+    })
 
 
 @app.post("/api/lrs")

@@ -4,3 +4,7 @@ __pycache__/
 .env
 .env.*
 !.env.example
+
+output/
+invoice-preview.png
+letterhead-preview.png
