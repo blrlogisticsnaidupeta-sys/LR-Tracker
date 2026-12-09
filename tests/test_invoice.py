@@ -6,11 +6,22 @@ from api.invoice import invoice_amounts, build_invoice
 
 class InvoiceTest(unittest.TestCase):
     def test_amounts(self):
-        self.assertEqual(invoice_amounts('42,000.00'), (Decimal('42000.00'), Decimal('7560.00'), Decimal('49560.00')))
-        self.assertEqual(invoice_amounts('100.03'), (Decimal('100.03'), Decimal('18.01'), Decimal('118.04')))
+        self.assertEqual(invoice_amounts('42,000.00'), (Decimal('42000.00'), Decimal('0.00'), Decimal('42000.00'), Decimal('7560.00'), Decimal('49560.00')))
+        self.assertEqual(invoice_amounts('100.03'), (Decimal('100.03'), Decimal('0.00'), Decimal('100.03'), Decimal('18.01'), Decimal('118.04')))
         for value in ['', 'bad', 'NaN', 'Infinity', '-10', '0']:
             with self.assertRaises(ValueError):
                 invoice_amounts(value)
+
+    def test_others_is_taxable(self):
+        self.assertEqual(invoice_amounts('42,000', '1,000'), (Decimal('42000.00'), Decimal('1000.00'), Decimal('43000.00'), Decimal('7740.00'), Decimal('50740.00')))
+        for value in ('bad', 'NaN', 'Infinity', '-1'):
+            with self.assertRaises(ValueError):invoice_amounts('42000',value)
+        record=dict(lr_number='BLR-2026-1010',freight_amount='42000',others_amount='1000',consignor='Greenlam Ltd')
+        with fitz.open(stream=build_invoice(record,'consignor','2026-12-09'),filetype='pdf') as pdf:
+            self.assertEqual(len(pdf),1)
+            text=pdf[0].get_text()
+            for value in ('Others', '1,000.00', '43,000.00', '7,740.00', '50,740.00'):
+                self.assertIn(value,text)
 
     def test_party_choice_and_letterhead(self):
         record = dict(lr_number='BLR-2026-1010',freight_amount='42000',consignor='Greenlam Ltd',consignee='Vimal Ltd',lr_date='2026-11-29')

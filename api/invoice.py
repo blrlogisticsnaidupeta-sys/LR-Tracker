@@ -13,7 +13,7 @@ from reportlab.pdfgen import canvas
 LETTERHEAD = Path(__file__).resolve().parent.parent / 'assets' / 'blr-letterhead.pdf'
 
 
-def invoice_amounts(value):
+def invoice_amounts(value, others_value=""):
     text = str(value or '').replace(',', '').replace('₹', '').strip()
     try:
         freight = Decimal(text)
@@ -22,14 +22,23 @@ def invoice_amounts(value):
     if not freight.is_finite() or freight <= 0:
         raise ValueError('Freight amount must be greater than zero to generate an invoice.')
     freight = freight.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-    gst = (freight * Decimal('0.18')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
-    return freight, gst, freight + gst
+    others_text = str(others_value or '').replace(',', '').replace('₹', '').strip()
+    try:
+        others = Decimal(others_text) if others_text else Decimal('0')
+    except InvalidOperation:
+        raise ValueError('Others amount must be a valid number.')
+    if not others.is_finite() or others < 0:
+        raise ValueError('Others amount must be zero or greater.')
+    others = others.quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    taxable = freight + others
+    gst = (taxable * Decimal('0.18')).quantize(Decimal('0.01'), rounding=ROUND_HALF_UP)
+    return freight, others, taxable, gst, taxable + gst
 
 
 def build_invoice(record, bill_to, invoice_date):
     if bill_to not in ('consignor', 'consignee'):
         raise ValueError('Choose consignor or consignee for billing.')
-    freight, gst, total = invoice_amounts(record.get('freight_amount'))
+    freight, others, taxable, gst, total = invoice_amounts(record.get('freight_amount'), record.get('others_amount'))
     recipient = str(record.get(bill_to) or '').strip()
     if not recipient:
         raise ValueError(f'Add the {bill_to} name to this LR before generating its invoice.')
@@ -62,9 +71,9 @@ def build_invoice(record, bill_to, invoice_date):
     pdf.drawRightString(width-32,height-156,f'Date: {invoice_date}')
     top=table([[text(f'BILL TO ({bill_to.upper()})',small),text('SHIPMENT REFERENCE',small)], [text(recipient),text(f'LR: {lr}\nLR Date: {record.get("lr_date") or "-"}')]],174,[270,width-334])
     top=table([[text('Origin: '+str(record.get('origin') or '-'),small),text('Destination: '+str(record.get('destination') or '-'),small)], [text('Vehicle: '+str(record.get('vehicle_no') or '-'),small),text('Goods: '+str(record.get('material_goods') or '-'),small)]],top+8,[270,width-334])
-    top=table([[text('DESCRIPTION',small),text('AMOUNT (INR)',small)], [text('Freight charges'),text(f'{freight:,.2f}')], [text('GST @ 18%'),text(f'{gst:,.2f}')], [text('TOTAL PAYABLE'),text(f'{total:,.2f}')]],top+16,[370,width-434],True)
+    top=table([[text('DESCRIPTION',small),text('AMOUNT (INR)',small)], [text('Freight charges'),text(f'{freight:,.2f}')], [text('Others'),text(f'{others:,.2f}')], [text('TAXABLE AMOUNT'),text(f'{taxable:,.2f}')], [text('GST @ 18%'),text(f'{gst:,.2f}')], [text('TOTAL PAYABLE'),text(f'{total:,.2f}')]],top+16,[370,width-434],True)
     pdf.setFillColor(muted);pdf.setFont('Helvetica',8)
-    pdf.drawString(42,height-top-20,'Currency: INR | Total = Freight + GST at 18%.')
+    pdf.drawString(42,height-top-20,'Currency: INR | Total = (Freight + Others) + GST at 18%.')
     pdf.setFillColor(navy);pdf.setFont('Helvetica-Bold',9)
     pdf.drawRightString(width-42,height-top-50,'For BLR Enterprises')
     pdf.save()

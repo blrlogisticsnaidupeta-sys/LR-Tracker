@@ -1120,8 +1120,11 @@
       document.getElementById("invoiceLR").textContent = record.lr_number;
       const freight = ledgerAmount(record.freight_amount);
       const money = new Intl.NumberFormat("en-IN", {style: "currency", currency: "INR"});
+      const others = ledgerAmount(record.others_amount);
+      const taxable = freight + others;
+      const gst = Math.round((taxable * .18 + Number.EPSILON) * 100) / 100;
       document.getElementById("invoiceTotal").textContent = freight > 0
-        ? `Freight ${money.format(freight)} + GST 18% ${money.format(freight * .18)} = ${money.format(freight * 1.18)}`
+        ? `Freight ${money.format(freight)} + Others ${money.format(others)} = Taxable ${money.format(taxable)} + GST 18% ${money.format(gst)} = ${money.format(taxable + gst)}`
         : "Add a freight amount greater than zero to this LR before generating its invoice.";
       document.getElementById("invoiceError").textContent = "";
       document.getElementById("invoiceDialog").showModal();
