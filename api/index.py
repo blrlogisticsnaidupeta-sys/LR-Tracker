@@ -177,6 +177,7 @@ class LRRecord(BaseModel):
     lr_image: Optional[str] = ""
     rc_book_image: Optional[str] = ""
     pan_card_image: Optional[str] = ""
+    received_copy: Optional[str] = ""
 
 
 def entry_today():
@@ -462,7 +463,7 @@ async def list_lrs(request: Request):
             .values()
             .get(
                 spreadsheetId=spreadsheet_id,
-                range=f"'{SHEET_NAME}'!A10:AF",
+                range=f"'{SHEET_NAME}'!A10:AG",
                 valueRenderOption="UNFORMATTED_VALUE",
                 dateTimeRenderOption="SERIAL_NUMBER",
             )
@@ -473,7 +474,7 @@ async def list_lrs(request: Request):
         for idx, row in enumerate(rows, start=10):
             if not row or not str(row[0]).strip():
                 continue
-            padded = row[:32] + [""] * max(0, 32 - len(row))
+            padded = row[:33] + [""] * max(0, 33 - len(row))
             for column in (5, 8, 18, 19):
                 padded[column] = sheet_date_for_form(padded[column])
             padded = [str(value) if value is not None else "" for value in padded]
@@ -510,7 +511,8 @@ async def list_lrs(request: Request):
                 "lr_image": padded[28],
                 "rc_book_image": padded[29],
                 "pan_card_image": padded[30],
-                "created_by_user_id": str(padded[31]).strip(),
+                "received_copy": padded[31],
+                "created_by_user_id": str(padded[32]).strip(),
             })
         if user["role"] == "editor":
             records = [
@@ -561,7 +563,7 @@ async def upsert_lr(record: LRRecord, request: Request):
         rows = (
             service.spreadsheets()
             .values()
-            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AF509")
+            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AG509")
             .execute()
             .get("values", [])
         )
@@ -588,8 +590,8 @@ async def upsert_lr(record: LRRecord, request: Request):
                 if cell_value.casefold() == record.lr_number.strip().casefold():
                     target_row = 10 + i
                     action = "updated"
-                    padded_existing = row[:32] + [""] * max(0, 32 - len(row))
-                    created_by_user_id = str(padded_existing[31]).strip()
+                    padded_existing = row[:33] + [""] * max(0, 33 - len(row))
+                    created_by_user_id = str(padded_existing[32]).strip()
                     if user["role"] == "editor" and created_by_user_id != user["user_id"]:
                         raise HTTPException(status_code=403, detail="Editors can only edit LRs they created.")
                     break
@@ -633,12 +635,13 @@ async def upsert_lr(record: LRRecord, request: Request):
             record.lr_image,
             record.rc_book_image,
             record.pan_card_image,
+            record.received_copy,
             int(created_by_user_id) if created_by_user_id else "",
         ]
 
         service.spreadsheets().values().update(
             spreadsheetId=spreadsheet_id,
-            range=f"'{SHEET_NAME}'!A{target_row}:AF{target_row}",
+            range=f"'{SHEET_NAME}'!A{target_row}:AG{target_row}",
             valueInputOption="USER_ENTERED",
             body={"values": [row_values]},
         ).execute()
@@ -655,6 +658,7 @@ async def upsert_lr(record: LRRecord, request: Request):
         raise HTTPException(status_code=500, detail=str(e))
 
 
+@app.post("/api/lrs/received-copy")
 @app.post("/api/lrs/image")
 async def upload_lr_image(
     request: Request,
@@ -674,7 +678,7 @@ async def upload_lr_image(
             get_sheets_service()
             .spreadsheets()
             .values()
-            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AF509")
+            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AG509")
             .execute()
             .get("values", [])
         )
@@ -686,14 +690,19 @@ async def upload_lr_image(
             owner_id = None
             for row in rows:
                 if row and str(row[0]).strip().casefold() == lr_number.strip().casefold():
-                    padded = row[:32] + [""] * max(0, 32 - len(row))
-                    owner_id = str(padded[31]).strip()
+                    padded = row[:33] + [""] * max(0, 33 - len(row))
+                    owner_id = str(padded[32]).strip()
                     break
             if owner_id != user["user_id"]:
                 raise HTTPException(status_code=403, detail="Editors can only upload images for LRs they created.")
 
-    if image.content_type not in {"image/jpeg", "image/png", "image/webp", "image/gif"}:
-        raise HTTPException(status_code=400, detail="Choose a JPEG, PNG, WebP, or GIF image.")
+    received_copy = request.url.path == "/api/lrs/received-copy"
+    allowed_types = {"image/jpeg", "image/png", "image/webp", "image/gif"}
+    if received_copy:
+        allowed_types.add("application/pdf")
+    if image.content_type not in allowed_types:
+        message = "Choose a PDF, JPEG, PNG, WebP, or GIF file." if received_copy else "Choose a JPEG, PNG, WebP, or GIF image."
+        raise HTTPException(status_code=400, detail=message)
 
     max_size = 4 * 1024 * 1024
     content = await image.read(max_size + 1)
@@ -705,7 +714,7 @@ async def upload_lr_image(
         filename = Path(image.filename or "image").name
         filename = re.sub(r"[^A-Za-z0-9._-]+", "_", filename) or "image"
         uploaded = await blob.put_blob(
-            f"lr-images/{lr_slug}/{uuid.uuid4().hex}-{filename}",
+            f"{'received-copies' if received_copy else 'lr-images'}/{lr_slug}/{uuid.uuid4().hex}-{filename}",
             content,
             access="public",
             content_type=image.content_type,

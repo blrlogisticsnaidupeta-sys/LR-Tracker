@@ -459,6 +459,13 @@
             class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
           <p class="mt-1 text-xs text-slate-400">JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AE.</p>
         </div>
+        <input type="hidden" name="received_copy" value="" />
+        <div class="sm:col-span-2">
+          <label for="received_copy_file" class="block text-xs font-semibold text-slate-600 mb-1">Received copy (optional)</label>
+          <input id="received_copy_file" type="file" name="received_copy_file" accept="application/pdf,image/jpeg,image/png,image/webp,image/gif"
+            class="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white" />
+          <p class="mt-1 text-xs text-slate-400">PDF, JPEG, PNG, WebP, or GIF · up to 4 MB. Saved to column AF.</p>
+        </div>
       </div>
 
       <div class="mt-6 pt-4 border-t border-slate-100 flex items-center justify-end gap-3">
@@ -602,6 +609,7 @@
               <th scope="col" class="px-4 py-3 whitespace-nowrap">LR Image</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">RC Book</th>
               <th scope="col" class="px-4 py-3 whitespace-nowrap">PAN Card</th>
+              <th scope="col" class="px-4 py-3 whitespace-nowrap">Received copy</th>
               <th scope="col" class="px-4 py-3">Invoice</th>
               {% if role in ['admin', 'editor'] %}
               <th class="px-4 py-3">Action</th>
@@ -609,7 +617,7 @@
             </tr>
           </thead>
           <tbody id="recordsBody" class="divide-y divide-slate-100">
-            <tr><td colspan="{{ 16 if role in ['admin', 'editor'] else 15 }}" class="px-4 py-8 text-center text-slate-400">Loading Google Sheet data...</td></tr>
+            <tr><td colspan="{{ 17 if role in ['admin', 'editor'] else 16 }}" class="px-4 py-8 text-center text-slate-400">Loading Google Sheet data...</td></tr>
           </tbody>
         </table>
       </div>
@@ -1155,13 +1163,13 @@
       return `<span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-800">${s || "—"}</span>`;
     }
 
-    function lrImageLink(imageUrl) {
+    function lrImageLink(imageUrl, label = "Open image") {
       if (!imageUrl) return "—";
       try {
         const url = new URL(imageUrl);
         if (url.protocol !== "https:" || !url.hostname.endsWith(".public.blob.vercel-storage.com")) return "—";
         const safeUrl = url.href.replace(/&/g, "&amp;").replace(/\"/g, "&quot;");
-        return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="text-amber-700 hover:text-amber-900 underline underline-offset-2">Open image</a>`;
+        return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer" class="text-amber-700 hover:text-amber-900 underline underline-offset-2">${label}</a>`;
       } catch {
         return "—";
       }
@@ -1170,7 +1178,7 @@
     async function loadRecords() {
       const tbody = document.getElementById("recordsBody");
       const canEdit = ["admin", "editor"].includes(USER_ROLE);
-      const colSpan = canEdit ? 16 : 15;
+      const colSpan = canEdit ? 17 : 16;
       const refreshButton = document.getElementById("refreshLedger");
       refreshButton.disabled = true;
       refreshButton.setAttribute("aria-busy", "true");
@@ -1202,7 +1210,7 @@
     function renderRecords() {
       const tbody = document.getElementById("recordsBody");
       const canEdit = ["admin", "editor"].includes(USER_ROLE);
-      const colSpan = canEdit ? 16 : 15;
+      const colSpan = canEdit ? 17 : 16;
       const records = sortLedgerRecords(filterRecords(allRecords));
       renderDashboard(records);
       renderFilterToolbar();
@@ -1235,6 +1243,7 @@
             <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.lr_image)}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.rc_book_image)}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.pan_card_image)}</td>
+            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.received_copy, "Open copy")}</td>
             <td class="px-4 py-3 whitespace-nowrap">
               <button type="button" onclick="openInvoice(${Number(r.row_num)})" class="rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-amber-50">Invoice PDF</button>
             </td>
@@ -1264,6 +1273,7 @@
           ["image", "lr_image", "LR image"],
           ["rc_book_file", "rc_book_image", "RC book"],
           ["pan_card_file", "pan_card_image", "PAN card"],
+          ["received_copy_file", "received_copy", "Received copy"],
         ];
         attachments.forEach(([file]) => { delete payload[file]; });
         let uploadedImageUrl = "";
@@ -1278,7 +1288,8 @@
             uploadData.append("lr_number", payload.lr_number);
             uploadData.append("is_new", String(payload.is_new));
             uploadData.append("image", image);
-            const uploadRes = await fetch("/api/lrs/image", { method: "POST", body: uploadData });
+            const endpoint = field === "received_copy" ? "/api/lrs/received-copy" : "/api/lrs/image";
+            const uploadRes = await fetch(endpoint, { method: "POST", body: uploadData });
             const uploadResult = await uploadRes.json();
             if (!uploadRes.ok) throw new Error(uploadResult.detail || "Image upload failed");
             uploadedImageUrl = uploadResult.url;
