@@ -16,7 +16,7 @@ class EditValuesTest(unittest.TestCase):
 const assert=require('node:assert/strict');
 class Element {
  constructor(){this.value='';this.textContent='';this.innerHTML='';this.options=[];this.dataset={};this.style={};this.elements={lr_number:{value:''},lr_date:{value:''}};}
- addEventListener(){} setAttribute(){} removeAttribute(){} append(){} querySelectorAll(){return []}
+ classList={toggle(){}};addEventListener(){} setAttribute(){} removeAttribute(){} append(){} querySelectorAll(){return []}
  replaceChildren(...children){this.options=children} add(option){this.options.push(option)}
 }
 const elements=new Map();

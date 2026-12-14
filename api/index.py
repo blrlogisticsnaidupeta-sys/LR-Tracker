@@ -15,6 +15,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from vercel import blob
 from api.invoice import build_invoice
+from api.lr_access import user_can_access_lr, next_assigned_lr
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
@@ -59,7 +60,7 @@ def read_users(service=None):
     values = (
         service.spreadsheets()
         .values()
-        .get(spreadsheetId=spreadsheet_id, range=f"'{USERS_SHEET_NAME}'!A1:F")
+        .get(spreadsheetId=spreadsheet_id, range=f"'{USERS_SHEET_NAME}'!A1:H", valueRenderOption="UNFORMATTED_VALUE")
         .execute()
         .get("values", [])
     )
@@ -71,7 +72,7 @@ def read_users(service=None):
 
     users = []
     for row_number, row in enumerate(values[1:], start=2):
-        padded = row + [""] * max(0, len(USER_HEADERS) - len(row))
+        padded = row + [""] * max(0, 8 - len(row))
         if not any(str(value).strip() for value in padded):
             continue
         user_id = str(padded[0]).strip()
@@ -88,6 +89,8 @@ def read_users(service=None):
             "password_hash": str(padded[3]).strip(),
             "role": role,
             "active": sheet_truthy(padded[5]),
+            "lr_from": str(padded[6]).strip(),
+            "lr_to": str(padded[7]).strip(),
             "row_number": row_number,
         })
     return users
@@ -446,6 +449,12 @@ def sheet_date_for_form(value):
     return text
 
 
+def next_lr_for_user(user, rows):
+    existing = [row[0] for row in rows if row]
+    return (next_lr_number(existing, entry_today()[:4]) if user["role"] == "admin"
+            else next_assigned_lr(user, existing, entry_today()[:4]))
+
+
 @app.get("/api/lrs")
 async def list_lrs(request: Request):
     user = get_current_user(request)
@@ -514,15 +523,12 @@ async def list_lrs(request: Request):
                 "received_copy": padded[31],
                 "created_by_user_id": str(padded[32]).strip(),
             })
-        if user["role"] == "editor":
-            records = [
-                record for record in records
-                if record["created_by_user_id"] == user["user_id"]
-            ]
+        records = [record for record in records if user_can_access_lr(user, record["lr_number"])]
         return {
             "records": records,
             "role": user["role"],
-            "next_lr_number": next_lr_number([row[0] for row in rows if row], entry_today()[:4]),
+            "next_lr_number": next_lr_for_user(user, rows),
+            "lr_access": {"from": user.get("lr_from", ""), "to": user.get("lr_to", ""), "unrestricted": user["role"] == "admin"},
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
@@ -563,17 +569,21 @@ async def upsert_lr(record: LRRecord, request: Request):
         rows = (
             service.spreadsheets()
             .values()
-            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AG509")
+            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AG")
             .execute()
             .get("values", [])
         )
 
         if record.is_new:
-            record.lr_number = next_lr_number([row[0] for row in rows if row], entry_today()[:4])
+            record.lr_number = next_lr_for_user(user, rows)
+            if not record.lr_number:
+                raise HTTPException(status_code=403, detail="No available LR numbers in your assigned range. Contact your admin.")
             record.lr_date = record.lr_date or entry_today()
         elif not record.lr_number.strip():
             raise HTTPException(status_code=400, detail="LR Number is required for an existing entry.")
 
+        if not user_can_access_lr(user, record.lr_number):
+            raise HTTPException(status_code=403, detail="This LR is outside your assigned range.")
         target_row = None
         action = "created"
         created_by_user_id = user["user_id"] if record.is_new else ""
@@ -592,8 +602,6 @@ async def upsert_lr(record: LRRecord, request: Request):
                     action = "updated"
                     padded_existing = row[:33] + [""] * max(0, 33 - len(row))
                     created_by_user_id = str(padded_existing[32]).strip()
-                    if user["role"] == "editor" and created_by_user_id != user["user_id"]:
-                        raise HTTPException(status_code=403, detail="Editors can only edit LRs they created.")
                     break
 
         if target_row is None:
@@ -672,29 +680,27 @@ async def upload_lr_image(
     if user["role"] not in {"admin", "editor"}:
         raise HTTPException(status_code=403, detail="Read-only visitor account cannot upload images.")
 
+    if not user_can_access_lr(user, lr_number):
+        raise HTTPException(status_code=403, detail="This LR is outside your assigned range.")
     if user["role"] == "editor":
         spreadsheet_id = os.getenv("SPREADSHEET_ID")
         rows = (
             get_sheets_service()
             .spreadsheets()
             .values()
-            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AG509")
+            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AG")
             .execute()
             .get("values", [])
         )
         if is_new:
-            expected_lr = next_lr_number([row[0] for row in rows if row], entry_today()[:4])
+            expected_lr = next_lr_for_user(user, rows)
+            if not expected_lr:
+                raise HTTPException(status_code=403, detail="No available LR numbers in your assigned range.")
             if lr_number.strip().casefold() != expected_lr.casefold():
                 raise HTTPException(status_code=409, detail="Refresh the ledger before uploading for a new LR.")
         else:
-            owner_id = None
-            for row in rows:
-                if row and str(row[0]).strip().casefold() == lr_number.strip().casefold():
-                    padded = row[:33] + [""] * max(0, 33 - len(row))
-                    owner_id = str(padded[32]).strip()
-                    break
-            if owner_id != user["user_id"]:
-                raise HTTPException(status_code=403, detail="Editors can only upload images for LRs they created.")
+            if not any(row and str(row[0]).strip().casefold() == lr_number.strip().casefold() for row in rows):
+                raise HTTPException(status_code=404, detail="LR record not found.")
 
     received_copy = request.url.path == "/api/lrs/received-copy"
     allowed_types = {"image/jpeg", "image/png", "image/webp", "image/gif"}
