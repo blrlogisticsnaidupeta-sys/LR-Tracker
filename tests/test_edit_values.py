@@ -43,6 +43,31 @@ renderRecords();assert.equal(document.getElementById('filterSummary').textConten
             result = subprocess.run(['node', '-'], input=harness + script.replace('{{ role }}', role) + checks, encoding='utf-8', capture_output=True)
             self.assertEqual(result.returncode, 0, result.stderr)
 
+    def test_profit_and_loss(self):
+        html = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
+        code = html[html.index('    function profitAndLoss('):html.index('    function dashboardStats(')]
+        harness = "const assert=require('node:assert/strict');function lrMonth(r){return r.lr_date ? r.lr_date.slice(0,7) : 'undated'};"
+        checks = """
+const rows=[
+{freight_amount:'42,000.00',others_amount:'1000',booking_amount:'41000',lr_date:'2026-12-01',advance_amount:'999999',balance_amount:'999999'},
+{freight_amount:'10000',booking_amount:'12000',others_amount:'',lr_date:'2026-11-01'},
+{freight_amount:'99999',booking_amount:'0',current_status:'Cancelled'},
+{freight_amount:'1000',booking_amount:''},
+{freight_amount:'bad',booking_amount:'200'}];
+const p=profitAndLoss(rows);
+assert.equal(p.revenue,53000);assert.equal(p.cost,53000);assert.equal(p.profit,0);assert.equal(p.margin,0);
+assert.equal(p.included,2);assert.equal(p.incomplete,2);assert.equal(p.cancelled,1);
+assert.equal(p.months[0].month,'2026-12');assert.equal(p.months[0].profit,2000);assert.equal(p.months[1].profit,-2000);
+assert.equal(profitAndLoss([rows[0]]).profit,2000);
+assert.equal(profitAndLoss([{freight_amount:'0',booking_amount:'100'}]).margin,null);
+assert.equal(profitAndLoss([]).margin,null);assert.equal(profitAndLoss([]).months.length,0);
+assert.equal(profitAndLoss([{freight_amount:'0.10',others_amount:'0.20',booking_amount:'0.05'}]).profit,0.25);
+assert.equal(profitAndLoss([{freight_amount:'100',booking_amount:'0',others_amount:'bad'}]).included,0);
+assert.equal(profitAndLoss([{freight_amount:'100',booking_amount:0}]).profit,100);
+"""
+        result=subprocess.run(['node','-'],input=harness+code+checks,encoding='utf-8',capture_output=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
     def test_dashboard_totals_and_counts(self):
         html = (ROOT / 'templates/index.html').read_text(encoding='utf-8')
         code = html[html.index('    function ledgerAmount('):html.index('    function dashboardBars(')]
