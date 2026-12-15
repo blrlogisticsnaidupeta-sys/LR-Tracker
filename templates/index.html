@@ -295,7 +295,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-slate-100">
         <div>
           <h2 class="text-base font-bold text-slate-900">LR Dispatch & Billing Entry</h2>
-          <p class="text-xs text-slate-500">LR Number is generated automatically for new entries. Select Edit on a row to update.</p>
+          <p class="text-xs text-slate-500">A suggested LR Number is filled for new entries; you can change it before saving. Select Edit on a row to update.</p>
         </div>
         <span class="text-xs text-slate-400">Formulas in Review, Transit, SLA & Balance auto-sync</span>
       </div>
@@ -303,7 +303,7 @@
       <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">LR Number *</label>
-          <input type="text" name="lr_number" required readonly placeholder="Generated automatically"
+          <input type="text" name="lr_number" required placeholder="Suggested automatically"
             class="w-full rounded-lg border-slate-300 border px-3 py-2 text-sm focus:ring-2 focus:ring-amber-500 outline-none" />
         </div>
         <div>
@@ -708,6 +708,8 @@
     let editingRecord = false;
     let recordsLoaded = false;
     let nextLRNumber = "";
+    let lrNumberChanged = false;
+    let canCreateLR = true;
 
     // Match the values displayed in each ledger column, including delivery's ETA fallback.
     const filterFields = [
@@ -945,6 +947,9 @@
       box.classList.remove("hidden");
     }
 
+    document.getElementById("lrForm")?.addEventListener("input", event => {
+      if (!editingRecord && event.target.name === "lr_number") lrNumberChanged = true;
+    });
     function newEntryDefaults() {
       const form = document.getElementById("lrForm");
       if (!form || editingRecord) return;
@@ -953,8 +958,9 @@
       }).formatToParts(new Date());
       const part = type => parts.find(p => p.type === type).value;
       const today = `${part("year")}-${part("month")}-${part("day")}`;
-      form.elements.lr_number.value = recordsLoaded ? nextLRNumber : "";
-      document.getElementById("submitBtn").disabled = recordsLoaded && !nextLRNumber;
+      form.elements.lr_number.readOnly = false;
+      if (!lrNumberChanged) form.elements.lr_number.value = recordsLoaded ? nextLRNumber : "";
+      document.getElementById("submitBtn").disabled = !recordsLoaded || !canCreateLR;
       if (!form.elements.lr_date.value) form.elements.lr_date.value = today;
     }
 
@@ -975,6 +981,7 @@
 
     function resetForm() {
       editingRecord = false;
+      lrNumberChanged = false;
       const form = document.getElementById("lrForm");
       if (form) {
         form.reset();
@@ -1018,6 +1025,7 @@
       const form = document.getElementById("lrForm");
       form.hidden = false;
       form.reset();
+      form.elements.lr_number.readOnly = true;
       form.querySelectorAll("[data-existing-option]").forEach(option => option.remove());
       Array.from(form.elements).forEach(field => {
         if (!field.name || field.type === "file" || field.type === "submit" || field.type === "button") return;
@@ -1195,14 +1203,15 @@
         if (!res.ok) throw new Error(data.detail || "Failed to load sheet");
         allRecords = data.records || [];
         nextLRNumber = data.next_lr_number || "";
+        canCreateLR = data.can_create ?? Boolean(nextLRNumber);
         const scope = data.lr_access;
         document.getElementById("lrAccessScope").textContent = !scope ? "" : scope.unrestricted
           ? "Admin access · All LR numbers" : `Assigned LR range: ${scope.from || "Not assigned"} to ${scope.to || "Not assigned"}`;
         const newButton = document.getElementById("newLRButton");
         if (newButton) {
-          newButton.disabled = !nextLRNumber;
-          newButton.title = nextLRNumber ? "Create a new LR" : "No available LR numbers in your assigned range. Contact your admin.";
-          newButton.classList.toggle("opacity-50", !nextLRNumber);
+          newButton.disabled = !canCreateLR;
+          newButton.title = canCreateLR ? "Create a new LR" : "No valid LR range assigned. Contact your admin.";
+          newButton.classList.toggle("opacity-50", !canCreateLR);
         }
         recordsLoaded = true;
         newEntryDefaults();

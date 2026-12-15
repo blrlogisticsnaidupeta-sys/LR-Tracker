@@ -8,7 +8,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Optional
 from datetime import datetime, timedelta, timezone
-from api.lr_access import user_can_access_lr, next_assigned_lr
+from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity
 
 
 class HTTPError(Exception):
@@ -18,7 +18,7 @@ class HTTPError(Exception):
 class RangeAPITest(unittest.TestCase):
     def setUp(self):
         tree=ast.parse(Path('api/index.py').read_text(encoding='utf-8'))
-        names={'read_users','sheet_truthy','next_lr_for_user','list_lrs','upsert_lr','upload_lr_image','sheet_date_for_form','entry_today','next_lr_number','to_number_or_str','build_row_formulas','download_invoice'}
+        names={'read_users','sheet_truthy','validate_new_lr','next_lr_for_user','list_lrs','upsert_lr','upload_lr_image','sheet_date_for_form','entry_today','next_lr_number','to_number_or_str','build_row_formulas','download_invoice'}
         nodes=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
         for n in nodes:n.decorator_list=[]
         self.user={'role':'editor','user_id':'101','lr_from':'1010','lr_to':'1020'}
@@ -32,7 +32,7 @@ class RangeAPITest(unittest.TestCase):
             def update(self,**kwargs):owner.saved=kwargs;return self
             def execute(self):return {'values':owner.rows}
         self.service=Sheets();self.rows=[self.row]
-        self.scope=dict(Request=object,LRRecord=object,UploadFile=object,Optional=Optional,datetime=datetime,timedelta=timedelta,timezone=timezone,os=os,re=re,SHEET_NAME='LR Traffic Tracker',USERS_SHEET_NAME='Users',USER_HEADERS=['UserId','DisplayName','Username','PasswordHash','Role','Active'],ALLOWED_ROLES={'admin','editor','visitor'},get_current_user=lambda request:self.user,get_sheets_service=lambda:self.service,HTTPException=HTTPError,user_can_access_lr=user_can_access_lr,next_assigned_lr=next_assigned_lr,Form=lambda value:value,File=lambda value:value)
+        self.scope=dict(Request=object,LRRecord=object,UploadFile=object,Optional=Optional,datetime=datetime,timedelta=timedelta,timezone=timezone,os=os,re=re,SHEET_NAME='LR Traffic Tracker',USERS_SHEET_NAME='Users',USER_HEADERS=['UserId','DisplayName','Username','PasswordHash','Role','Active'],ALLOWED_ROLES={'admin','editor','visitor'},get_current_user=lambda request:self.user,get_sheets_service=lambda:self.service,HTTPException=HTTPError,user_can_access_lr=user_can_access_lr,next_assigned_lr=next_assigned_lr,lr_identity=lr_identity,Form=lambda value:value,File=lambda value:value)
         exec(compile(ast.Module(body=nodes,type_ignores=[]),'range-api','exec'),self.scope)
         self.original=os.environ.get('SPREADSHEET_ID');os.environ['SPREADSHEET_ID']='test'
         fields=[n.target.id for model in tree.body if isinstance(model,ast.ClassDef) and model.name=='LRRecord' for n in model.body if isinstance(n,ast.AnnAssign)]
@@ -74,12 +74,37 @@ class RangeAPITest(unittest.TestCase):
         self.assertEqual(error.exception.status_code,403)
 
     def test_new_record_and_exhausted_range(self):
-        self.record.is_new=True;self.record.lr_number='BLR-2026-9999'
+        self.record.is_new=True;self.record.lr_number=''
         self.call('upsert_lr',self.record,None)
         self.assertEqual(self.saved['body']['values'][0][0],'BLR-2026-1011')
-        self.rows=[['BLR-2026-1020']+['']*32];self.saved=None
+        self.rows=[['BLR-2026-1020']+['']*32];self.saved=None;self.record.lr_number=''
         with self.assertRaises(HTTPError) as error:self.call('upsert_lr',self.record,None)
         self.assertEqual(error.exception.status_code,403);self.assertIsNone(self.saved)
+
+    def test_manual_number_is_preserved_and_duplicates_rejected(self):
+        self.record.is_new=True;self.record.lr_number='BLR-2026-1018'
+        self.call('upsert_lr',self.record,None)
+        self.assertEqual(self.saved['body']['values'][0][0],'BLR-2026-1018')
+        self.saved=None;self.record.lr_number='BLR 2026-1010'
+        with self.assertRaises(HTTPError) as error:self.call('upsert_lr',self.record,None)
+        self.assertEqual(error.exception.status_code,409);self.assertIsNone(self.saved)
+        self.record.lr_number='BLR-2026-2000'
+        with self.assertRaises(HTTPError) as error:self.call('upsert_lr',self.record,None)
+        self.assertEqual(error.exception.status_code,403)
+        self.record.lr_number='bad'
+        with self.assertRaises(HTTPError) as error:self.call('upsert_lr',self.record,None)
+        self.assertEqual(error.exception.status_code,400)
+        self.user['role']='admin';self.record.lr_number='BLR-2026-2000'
+        self.call('upsert_lr',self.record,None)
+        self.assertEqual(self.saved['body']['values'][0][0],'BLR-2026-2000')
+
+    def test_new_upload_accepts_unused_manual_number(self):
+        self.assertEqual(self.scope['validate_new_lr'](self.user,self.rows,'BLR-2026-1018'),'BLR-2026-1018')
+        # Reach file validation rather than the obsolete "must equal suggested number" check.
+        request=SimpleNamespace(url=SimpleNamespace(path='/api/lrs/image'))
+        with self.assertRaises(HTTPError) as error:
+            self.call('upload_lr_image',request,'BLR-2026-1018',True,SimpleNamespace(content_type='invalid'))
+        self.assertEqual(error.exception.status_code,400)
 
     def test_invoice_cannot_read_outside_range(self):
         self.rows=[['BLR-2026-2000']+['']*32]

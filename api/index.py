@@ -15,7 +15,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from vercel import blob
 from api.invoice import build_invoice
-from api.lr_access import user_can_access_lr, next_assigned_lr
+from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
@@ -455,6 +455,21 @@ def next_lr_for_user(user, rows):
             else next_assigned_lr(user, existing, entry_today()[:4]))
 
 
+def validate_new_lr(user, rows, supplied):
+    value = str(supplied or "").strip() or next_lr_for_user(user, rows)
+    if not value:
+        raise HTTPException(status_code=403, detail="No available LR numbers in your assigned range. Enter an unused number in your range or contact your admin.")
+    identity = lr_identity(value)
+    if not identity or identity[0] is None:
+        raise HTTPException(status_code=400, detail="Use LR Number format BLR-YYYY-NNNN.")
+    value = f"BLR-{identity[0]}-{identity[1]:04d}"
+    if not user_can_access_lr(user, value):
+        raise HTTPException(status_code=403, detail="This LR is outside your assigned range.")
+    if any(row and lr_identity(row[0]) == identity for row in rows):
+        raise HTTPException(status_code=409, detail="That LR Number already exists. Enter an unused LR Number.")
+    return value
+
+
 @app.get("/api/lrs")
 async def list_lrs(request: Request):
     user = get_current_user(request)
@@ -528,6 +543,7 @@ async def list_lrs(request: Request):
             "records": records,
             "role": user["role"],
             "next_lr_number": next_lr_for_user(user, rows),
+            "can_create": user["role"] in {"admin", "editor"} and (user["role"] == "admin" or next_assigned_lr(user, [], entry_today()[:4]) is not None),
             "lr_access": {"from": user.get("lr_from", ""), "to": user.get("lr_to", ""), "unrestricted": user["role"] == "admin"},
         }
     except Exception as e:
@@ -575,9 +591,7 @@ async def upsert_lr(record: LRRecord, request: Request):
         )
 
         if record.is_new:
-            record.lr_number = next_lr_for_user(user, rows)
-            if not record.lr_number:
-                raise HTTPException(status_code=403, detail="No available LR numbers in your assigned range. Contact your admin.")
+            record.lr_number = validate_new_lr(user, rows, record.lr_number)
             record.lr_date = record.lr_date or entry_today()
         elif not record.lr_number.strip():
             raise HTTPException(status_code=400, detail="LR Number is required for an existing entry.")
@@ -682,7 +696,7 @@ async def upload_lr_image(
 
     if not user_can_access_lr(user, lr_number):
         raise HTTPException(status_code=403, detail="This LR is outside your assigned range.")
-    if user["role"] == "editor":
+    if is_new or user["role"] == "editor":
         spreadsheet_id = os.getenv("SPREADSHEET_ID")
         rows = (
             get_sheets_service()
@@ -693,11 +707,7 @@ async def upload_lr_image(
             .get("values", [])
         )
         if is_new:
-            expected_lr = next_lr_for_user(user, rows)
-            if not expected_lr:
-                raise HTTPException(status_code=403, detail="No available LR numbers in your assigned range.")
-            if lr_number.strip().casefold() != expected_lr.casefold():
-                raise HTTPException(status_code=409, detail="Refresh the ledger before uploading for a new LR.")
+            lr_number = validate_new_lr(user, rows, lr_number)
         else:
             if not any(row and str(row[0]).strip().casefold() == lr_number.strip().casefold() for row in rows):
                 raise HTTPException(status_code=404, detail="LR record not found.")

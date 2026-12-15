@@ -31,6 +31,9 @@ assert.match(document.getElementById('recordsBody').innerHTML,/BLR-2026-1014/);
 assert.match(document.getElementById('analysisBooking').textContent,/42,000/);
 assert.equal(document.getElementById('filter-lr_number').options.length,2);
 assert.equal(document.getElementById('refreshLedger').disabled,false);
+assert.equal(document.getElementById('lrForm').elements.lr_number.readOnly,false);
+document.getElementById('lrForm').elements.lr_number.value='BLR-2026-1018';lrNumberChanged=true;
+newEntryDefaults();assert.equal(document.getElementById('lrForm').elements.lr_number.value,'BLR-2026-1018');
 assert.equal(displayFilterValue(0),'0');assert.equal(displayFilterValue(null),'—');
 document.getElementById('filter-current_status').value='In Transit';
 renderRecords();assert.equal(document.getElementById('filterSummary').textContent,'Showing 1 of 1 records');
@@ -94,6 +97,7 @@ const fields = Object.keys(record).map(name => {
  return {name, type, dataset:{}, get value(){return stored}, set value(v){ stored = this.type === 'number' && v !== '' && !Number.isFinite(Number(v)) ? '' : this.type === 'date' && v !== '' && !/^\d{4}-\d{2}-\d{2}$/.test(v) ? '' : v; }};
 });
 const allRecords=[record];
+fields.lr_number=fields.find(f=>f.name==='lr_number') || {};
 const form={elements:fields,reset(){fields.forEach(f=>f.value='')},querySelectorAll(){return []}};
 global.document={getElementById(){return form}};
 global.window={scrollTo(){}};
