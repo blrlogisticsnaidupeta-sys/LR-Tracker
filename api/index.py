@@ -8,13 +8,14 @@ from typing import Optional
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from fastapi.templating import Jinja2Templates
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from itsdangerous import URLSafeTimedSerializer, BadSignature, SignatureExpired
 from google.oauth2.credentials import Credentials
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from vercel import blob
 from api.invoice import build_invoice
+from api.export import export_csv
 from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -149,6 +150,10 @@ class UserUpdate(BaseModel):
     password: Optional[str] = None
     role: Optional[str] = None
     active: Optional[bool] = None
+
+
+class ExportRequest(BaseModel):
+    filters: dict[str, str] = Field(default_factory=dict)
 
 
 class LRRecord(BaseModel):
@@ -548,6 +553,19 @@ async def list_lrs(request: Request):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@app.post("/api/lrs/export")
+async def download_lr_export(options: ExportRequest, request: Request):
+    # The same fresh authorization as the ledger also protects direct export requests.
+    data = await list_lrs(request)
+    try:
+        content = export_csv(data["records"], options.filters)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    return Response(content, media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="LR-Export-{entry_today()}.csv"'
+    })
 
 
 @app.get("/api/lrs/invoice")

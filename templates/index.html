@@ -519,6 +519,11 @@
             <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M4 7h16M7 12h10M10 17h4"/></svg>
             Filters <span id="ledgerFilterCount" hidden class="rounded-full bg-amber-100 text-amber-900 px-1.5 py-0.5 text-[10px]">0</span>
           </button>
+          <button id="exportLedger" type="button" onclick="exportLedgerData()" title="Export matching records as CSV"
+            class="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">
+            <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M12 3v12m-4-4 4 4 4-4M4 15v5h16v-5"/></svg>
+            Export CSV
+          </button>
           <button id="refreshLedger" type="button" onclick="loadRecords()"
             class="inline-flex items-center gap-2 rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-50">
             <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6 7a7 7 0 0 1 12-1l2 6M4 12l2 6a7 7 0 0 0 12-1"/></svg>
@@ -1251,6 +1256,26 @@
       } catch {
         return "—";
       }
+    }
+
+    async function exportLedgerData() {
+      const button = document.getElementById("exportLedger");
+      button.disabled = true;
+      try {
+        const filters = Object.fromEntries(filterFields.map(([key]) => [key, document.getElementById(`filter-${key}`).value]));
+        filters.month = document.getElementById("analysisMonth").value;
+        const response = await fetch("/api/lrs/export", {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify({filters})});
+        if (!response.ok) {
+          const error = await response.json(); throw new Error(error.detail || "Export failed.");
+        }
+        const url = URL.createObjectURL(await response.blob());
+        const link = document.createElement("a"); link.href = url;
+        const filename = response.headers.get("Content-Disposition")?.match(/filename="([^"]+)"/);
+        link.download = filename ? filename[1] : "LR-Export.csv";
+        document.body.append(link); link.click(); link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      } catch (error) { showAlert(error.message, true); }
+      finally { button.disabled = false; }
     }
 
     async function loadRecords() {
