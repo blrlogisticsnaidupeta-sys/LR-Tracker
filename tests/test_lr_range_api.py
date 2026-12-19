@@ -9,6 +9,7 @@ from types import SimpleNamespace
 from typing import Optional
 from datetime import datetime, timedelta, timezone
 from api.export import export_csv
+from api.reports import build_reports, report_csv
 from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity, row_is_active
 
 
@@ -19,7 +20,7 @@ class HTTPError(Exception):
 class RangeAPITest(unittest.TestCase):
     def setUp(self):
         tree=ast.parse(Path('api/index.py').read_text(encoding='utf-8'))
-        names={'read_users','sheet_truthy','validate_new_lr','next_lr_for_user','list_lrs','upsert_lr','upload_lr_image','sheet_date_for_form','entry_today','next_lr_number','to_number_or_str','build_row_formulas','download_invoice','download_lr_export'}
+        names={'read_users','sheet_truthy','validate_new_lr','next_lr_for_user','list_lrs','upsert_lr','upload_lr_image','sheet_date_for_form','entry_today','next_lr_number','to_number_or_str','build_row_formulas','download_invoice','download_lr_export','load_report_data','list_reports','download_report'}
         nodes=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
         for n in nodes:n.decorator_list=[]
         self.user={'role':'editor','user_id':'101','lr_from':'1010','lr_to':'1020'}
@@ -33,7 +34,7 @@ class RangeAPITest(unittest.TestCase):
             def update(self,**kwargs):owner.saved=kwargs;return self
             def execute(self):return {'values':owner.rows}
         self.service=Sheets();self.rows=[self.row]
-        self.scope=dict(Request=object,LRRecord=object,ExportRequest=object,export_csv=export_csv,Response=lambda content,media_type,headers:SimpleNamespace(content=content,headers=headers),UploadFile=object,Optional=Optional,datetime=datetime,timedelta=timedelta,timezone=timezone,os=os,re=re,SHEET_NAME='LR Traffic Tracker',USERS_SHEET_NAME='Users',USER_HEADERS=['UserId','DisplayName','Username','PasswordHash','Role','Active'],ALLOWED_ROLES={'admin','editor','visitor'},get_current_user=lambda request:self.user,get_sheets_service=lambda:self.service,HTTPException=HTTPError,user_can_access_lr=user_can_access_lr,next_assigned_lr=next_assigned_lr,lr_identity=lr_identity,row_is_active=row_is_active,Form=lambda value:value,File=lambda value:value)
+        self.scope=dict(Request=object,LRRecord=object,ExportRequest=object,export_csv=export_csv,build_reports=build_reports,report_csv=report_csv,Response=lambda content,media_type,headers:SimpleNamespace(content=content,headers=headers),UploadFile=object,Optional=Optional,datetime=datetime,timedelta=timedelta,timezone=timezone,os=os,re=re,SHEET_NAME='LR Traffic Tracker',USERS_SHEET_NAME='Users',USER_HEADERS=['UserId','DisplayName','Username','PasswordHash','Role','Active'],ALLOWED_ROLES={'admin','editor','visitor'},get_current_user=lambda request:self.user,get_sheets_service=lambda:self.service,HTTPException=HTTPError,user_can_access_lr=user_can_access_lr,next_assigned_lr=next_assigned_lr,lr_identity=lr_identity,row_is_active=row_is_active,Form=lambda value:value,File=lambda value:value)
         exec(compile(ast.Module(body=nodes,type_ignores=[]),'range-api','exec'),self.scope)
         self.original=os.environ.get('SPREADSHEET_ID');os.environ['SPREADSHEET_ID']='test'
         fields=[n.target.id for model in tree.body if isinstance(model,ast.ClassDef) and model.name=='LRRecord' for n in model.body if isinstance(n,ast.AnnAssign)]
@@ -93,6 +94,15 @@ class RangeAPITest(unittest.TestCase):
             if role!='admin':self.assertNotIn('BLR-2026-2000',response.content.decode())
         self.scope['get_current_user']=lambda request:None
         with self.assertRaises(HTTPError) as error:self.call('download_lr_export',SimpleNamespace(filters={}),None)
+        self.assertEqual(error.exception.status_code,401)
+
+    def test_user_access_report_download_is_admin_only(self):
+        for role in ['editor','visitor']:
+            self.user['role']=role
+            with self.assertRaises(HTTPError) as error:self.call('download_report',None,'user-access','')
+            self.assertEqual(error.exception.status_code,404)
+        self.scope['get_current_user']=lambda request:None
+        with self.assertRaises(HTTPError) as error:self.call('list_reports',None,'')
         self.assertEqual(error.exception.status_code,401)
 
     def test_only_active_rows_are_visible_to_all_roles(self):

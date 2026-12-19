@@ -16,6 +16,7 @@ from googleapiclient.discovery import build
 from vercel import blob
 from api.invoice import build_invoice
 from api.export import export_csv
+from api.reports import build_reports, report_csv
 from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity, row_is_active
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -554,6 +555,44 @@ async def list_lrs(request: Request):
         }
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+async def load_report_data(request, month=""):
+    user = get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    if month and month != "undated" and not re.fullmatch(r"\d{4}-(0[1-9]|1[0-2])", month):
+        raise HTTPException(status_code=400, detail="Choose a valid report month.")
+    ledger = await list_lrs(request)
+    warning = ""
+    try:
+        expenses = get_sheets_service().spreadsheets().values().get(
+            spreadsheetId=os.getenv("SPREADSHEET_ID"), range="'Expenses'!A1:AZ",
+            valueRenderOption="UNFORMATTED_VALUE", dateTimeRenderOption="SERIAL_NUMBER",
+        ).execute().get("values", [])
+    except Exception:
+        expenses = []
+        warning = "Expenses could not be read. Check the Expenses tab name and spreadsheet access. LR reports remain available."
+    accounts = read_users() if user["role"] == "admin" else None
+    result = build_reports(ledger["records"], user, expenses, accounts, month)
+    result["expense_warning"] = warning
+    return result
+
+
+@app.get("/api/reports")
+async def list_reports(request: Request, month: str = ""):
+    return await load_report_data(request, month)
+
+
+@app.get("/api/reports/export")
+async def download_report(request: Request, report_id: str, month: str = ""):
+    data = await load_report_data(request, month)
+    item = next((item for item in data["reports"] if item["id"] == report_id), None)
+    if item is None:
+        raise HTTPException(status_code=404, detail="Report is not available for your role.")
+    return Response(report_csv(item), media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="Report-{item["id"]}-{month or "all-months"}.csv"'
+    })
 
 
 @app.post("/api/lrs/export")
