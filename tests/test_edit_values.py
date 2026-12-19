@@ -16,7 +16,7 @@ class EditValuesTest(unittest.TestCase):
 const assert=require('node:assert/strict');
 class Element {
  constructor(){this.value='';this.textContent='';this.innerHTML='';this.options=[];this.dataset={};this.style={};this.elements={lr_number:{value:''},lr_date:{value:''}};}
- classList={toggle(){}};addEventListener(){} setAttribute(){} removeAttribute(){} append(){} querySelectorAll(){return []}
+ classList={toggle(){},add(){},remove(){}};remove(){} after(){} scrollIntoView(){} addEventListener(){} setAttribute(){} removeAttribute(){} append(){} querySelectorAll(){return []}
  replaceChildren(...children){this.options=children} add(option){this.options.push(option)}
 }
 const elements=new Map();
@@ -114,8 +114,8 @@ assert.equal(ledgerAmount(''),0);assert.equal(ledgerAmount('bad'),0);assert.equa
         code = script[script.index('    function editFieldValue('):script.index('    function updateKPIs(')]
         harness = r'''
 const assert = require('node:assert/strict');
-const USER_ROLE = 'admin';
-const record = {lr_number:'BLR-2026-1010', current_status:'In Transit', owner:'', origin:'Naidupeta', destination:'Krishnagiri', eta_date:'', pod_status:'Pending', lr_date:'29-Nov-26', consignor:'Greenlam Ltd', consignee:'Vimal Ltd', load_type:'FTL', vehicle_no:'AP07TN1399', material_goods:'MFC/panel', eway_bill_no:'102630025494/182630025513', dispatch_date:'', actual_delivery_date:'', freight_amount:'', booking_amount:'42,000.00', advance_amount:'38,000.00'};
+const USER_ROLE = 'admin';let activeEditRow=null;let editingRecord=false;
+const record = {row_num:10,lr_number:'BLR-2026-1010', current_status:'In Transit', owner:'', origin:'Naidupeta', destination:'Krishnagiri', eta_date:'', pod_status:'Pending', lr_date:'29-Nov-26', consignor:'Greenlam Ltd', consignee:'Vimal Ltd', load_type:'FTL', vehicle_no:'AP07TN1399', material_goods:'MFC/panel', eway_bill_no:'102630025494/182630025513', dispatch_date:'', actual_delivery_date:'', freight_amount:'', booking_amount:'42,000.00', advance_amount:'38,000.00'};
 const fields = Object.keys(record).map(name => {
  let stored = '';
  const type = name.endsWith('_date') ? 'date' : name.endsWith('_amount') ? 'number' : 'text';
@@ -123,8 +123,8 @@ const fields = Object.keys(record).map(name => {
 });
 const allRecords=[record];
 fields.lr_number=fields.find(f=>f.name==='lr_number') || {};
-const form={elements:fields,reset(){fields.forEach(f=>f.value='')},querySelectorAll(){return []}};
-global.document={getElementById(){return form}};
+const form={elements:fields,classList:{add(){},remove(){}},append(){},remove(){},after(){},scrollIntoView(){},setAttribute(){},reset(){fields.forEach(f=>f.value='')},querySelectorAll(){return []}};
+global.document={getElementById(){return form},createElement(){return {append(){},scrollIntoView(){}}},querySelectorAll(){return []}};
 global.window={scrollTo(){}};
 function showAlert(){}
 '''

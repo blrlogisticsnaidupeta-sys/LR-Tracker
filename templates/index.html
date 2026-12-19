@@ -310,15 +310,17 @@
 
     {% if role in ['admin', 'editor'] %}
     <!-- ENTRY / UPDATE FORM (ADMIN AND EDITOR) -->
+    <div id="entryFormHome">
     <form id="lrForm" hidden class="bg-white shadow-sm border border-slate-200/90 rounded-2xl p-6 mb-8">
       <div class="flex flex-wrap items-center justify-between gap-2 pb-4 mb-5 border-b border-slate-100">
         <div>
-          <h2 class="text-base font-bold text-slate-900">LR Dispatch & Billing Entry</h2>
+          <h2 id="entryFormTitle" class="text-base font-bold text-slate-900">LR Dispatch & Billing Entry</h2>
           <p class="text-xs text-slate-500">A suggested LR Number is filled for new entries; you can change it before saving. Select Edit on a row to update.</p>
         </div>
         <span class="text-xs text-slate-400">Formulas in Review, Transit, SLA & Balance auto-sync</span>
       </div>
 
+      <div id="entryAlert" class="hidden mb-4 rounded-lg p-3 text-sm" role="status"></div>
       <div class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
         <div>
           <label class="block text-xs font-semibold text-slate-600 mb-1">LR Number *</label>
@@ -500,6 +502,7 @@
         </button>
       </div>
     </form>
+    </div>
     {% endif %}
 
     <!-- LIVE SHEET DATA TABLE -->
@@ -730,6 +733,7 @@
     const USER_ROLE = "{{ role }}";
     let allRecords = [];
     let editingRecord = false;
+    let activeEditRow = null;
     let recordsLoaded = false;
     let nextLRNumber = "";
     let lrNumberChanged = false;
@@ -961,7 +965,7 @@
     }
 
     function showAlert(msg, isError = false) {
-      const box = document.getElementById("alertBox");
+      const box = document.getElementById(activeEditRow !== null ? "entryAlert" : "alertBox");
       box.textContent = msg;
       box.className = `mb-6 p-4 rounded-xl text-sm font-medium ${
         isError
@@ -989,6 +993,7 @@
     }
 
     async function openNewLR() {
+      closeEntryForm();
       recordsLoaded = false;
       nextLRNumber = "";
       resetForm();
@@ -999,11 +1004,21 @@
     }
 
     function closeEntryForm() {
+      parkInlineEditor();
+      activeEditRow = null;
+      updateEditButtons();
       resetForm();
       document.getElementById("lrForm").hidden = true;
     }
 
     function resetForm() {
+      if (activeEditRow !== null) {
+        const row = activeEditRow;
+        activeEditRow = null;
+        editRecordByRow(row);
+        return;
+      }
+      document.getElementById("entryFormTitle").textContent = "LR Dispatch & Billing Entry";
       editingRecord = false;
       lrNumberChanged = false;
       const form = document.getElementById("lrForm");
@@ -1040,10 +1055,43 @@
       return value;
     }
 
+    function updateEditButtons() {
+      document.querySelectorAll("[data-edit-row]").forEach(button => {
+        const expanded = Number(button.dataset.editRow) === activeEditRow;
+        button.setAttribute("aria-expanded", String(expanded));
+        button.textContent = expanded ? "Close edit" : "Edit";
+      });
+    }
+    function parkInlineEditor() {
+      const form = document.getElementById("lrForm");
+      const home = document.getElementById("entryFormHome");
+      if (form && home) home.append(form);
+      document.getElementById("inlineEditor")?.remove();
+      form?.classList.add("mb-8");
+    }
+    function mountInlineEditor(scroll = false) {
+      if (activeEditRow === null) return;
+      const row = document.getElementById(`lr-row-${activeEditRow}`);
+      if (!row) { closeEntryForm(); return; }
+      const container = document.createElement("tr"); container.id = "inlineEditor";
+      const cell = document.createElement("td"); cell.colSpan = 17; cell.className = "p-3 sm:p-4 bg-amber-50/50";
+      const form = document.getElementById("lrForm"); form.classList.remove("mb-8");
+      cell.append(form); container.append(cell); row.after(container);
+      updateEditButtons();
+      if (scroll) container.scrollIntoView({behavior: "smooth", block: "nearest"});
+    }
+    function editRecordByRow(rowNumber) {
+      const record = allRecords.find(record => Number(record.row_num) === rowNumber);
+      if (record) editRecord(record.lr_number);
+    }
+
     function editRecord(lrNumber) {
       if (!["admin", "editor"].includes(USER_ROLE)) return;
       const rec = allRecords.find(r => r.lr_number === lrNumber);
       if (!rec) return;
+      if (activeEditRow === Number(rec.row_num) && editingRecord) { closeEntryForm(); return; }
+      parkInlineEditor();
+      activeEditRow = Number(rec.row_num);
       editingRecord = true;
       document.getElementById("submitBtn").disabled = false;
       const form = document.getElementById("lrForm");
@@ -1075,8 +1123,10 @@
           field.value = value;
         }
       });
-      window.scrollTo({ top: 0, behavior: "smooth" });
-      showAlert(`Loaded ${lrNumber} (Row ${rec.row_num}) for editing.`);
+      document.getElementById("entryFormTitle").textContent = `Edit ${lrNumber}`;
+      document.getElementById("alertBox").classList.add("hidden");
+      document.getElementById("entryAlert").classList.add("hidden");
+      mountInlineEditor(true);
     }
 
     function updateKPIs(records) {
@@ -1313,7 +1363,8 @@
         renderRecords();
       } catch (err) {
         document.getElementById("filterSummary").textContent = "Unable to load records.";
-        tbody.textContent = err.message;
+        if (activeEditRow !== null) showAlert(err.message, true);
+        else tbody.textContent = err.message;
       } finally {
         refreshButton.disabled = false;
         refreshButton.removeAttribute("aria-busy");
@@ -1321,6 +1372,7 @@
     }
 
     function renderRecords() {
+      parkInlineEditor();
       const tbody = document.getElementById("recordsBody");
       const canEdit = ["admin", "editor"].includes(USER_ROLE);
       const colSpan = canEdit ? 17 : 16;
@@ -1329,6 +1381,7 @@
       renderFilterToolbar();
       document.getElementById("filterSummary").textContent = `Showing ${records.length} of ${allRecords.length} records`;
       if (!records.length) {
+        if (activeEditRow !== null) closeEntryForm();
         tbody.innerHTML = `<tr><td colspan="${colSpan}" class="px-4 py-8 text-center text-slate-400">${allRecords.length ? "No records match your filters." : "No LR records found."}</td></tr>`;
         return;
       }
@@ -1341,7 +1394,7 @@
             ? `<tr class="bg-slate-100"><th scope="rowgroup" colspan="${colSpan}" class="px-4 py-3 font-bold text-slate-800">${monthLabel(month)} · ${counts.get(month)} records</th></tr>` : "";
           previousMonth = month;
           return `${heading}
-          <tr class="hover:bg-amber-50/40 transition">
+          <tr id="lr-row-${Number(r.row_num)}" class="hover:bg-amber-50/40 transition">
             <td class="px-4 py-3 font-semibold text-slate-900 whitespace-nowrap">${r.lr_number}</td>
             <td class="px-4 py-3 text-xs whitespace-nowrap">${r.lr_date || "—"}</td>
             <td class="px-4 py-3 whitespace-nowrap">${statusBadge(r.current_status)}</td>
@@ -1362,13 +1415,14 @@
             </td>
             ${canEdit ? `
             <td class="px-4 py-3 whitespace-nowrap">
-              <button onclick="editRecord('${r.lr_number}')" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-amber-100 text-slate-800 hover:text-amber-900 text-xs font-semibold transition">
+              <button type="button" data-edit-row="${Number(r.row_num)}" aria-expanded="false" aria-controls="inlineEditor" onclick="editRecordByRow(${Number(r.row_num)})" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-amber-100 text-slate-800 hover:text-amber-900 text-xs font-semibold transition">
                 Edit
               </button>
             </td>` : ""}
           </tr>
         `;
         }).join("");
+      mountInlineEditor();
     }
 
     const lrForm = document.getElementById("lrForm");
