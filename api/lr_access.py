@@ -43,3 +43,7 @@ def next_assigned_lr(user, existing, current_year):
         return None
     candidate = f'BLR-{year}-{sequence:04d}'
     return candidate if user_can_access_lr(user, candidate) else None
+
+
+def row_is_active(row):
+    return len(row) > 33 and str(row[33]).strip().upper() == 'A'

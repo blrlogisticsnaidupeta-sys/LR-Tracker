@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Optional
 from datetime import datetime, timedelta, timezone
 from api.export import export_csv
-from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity
+from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity, row_is_active
 
 
 class HTTPError(Exception):
@@ -23,7 +23,7 @@ class RangeAPITest(unittest.TestCase):
         nodes=[n for n in tree.body if isinstance(n,(ast.FunctionDef,ast.AsyncFunctionDef)) and n.name in names]
         for n in nodes:n.decorator_list=[]
         self.user={'role':'editor','user_id':'101','lr_from':'1010','lr_to':'1020'}
-        self.row=['BLR-2026-1010']+['']*31+['999']
+        self.row=['BLR-2026-1010']+['']*31+['999','A']
         self.saved=None
         owner=self
         class Sheets:
@@ -33,7 +33,7 @@ class RangeAPITest(unittest.TestCase):
             def update(self,**kwargs):owner.saved=kwargs;return self
             def execute(self):return {'values':owner.rows}
         self.service=Sheets();self.rows=[self.row]
-        self.scope=dict(Request=object,LRRecord=object,ExportRequest=object,export_csv=export_csv,Response=lambda content,media_type,headers:SimpleNamespace(content=content,headers=headers),UploadFile=object,Optional=Optional,datetime=datetime,timedelta=timedelta,timezone=timezone,os=os,re=re,SHEET_NAME='LR Traffic Tracker',USERS_SHEET_NAME='Users',USER_HEADERS=['UserId','DisplayName','Username','PasswordHash','Role','Active'],ALLOWED_ROLES={'admin','editor','visitor'},get_current_user=lambda request:self.user,get_sheets_service=lambda:self.service,HTTPException=HTTPError,user_can_access_lr=user_can_access_lr,next_assigned_lr=next_assigned_lr,lr_identity=lr_identity,Form=lambda value:value,File=lambda value:value)
+        self.scope=dict(Request=object,LRRecord=object,ExportRequest=object,export_csv=export_csv,Response=lambda content,media_type,headers:SimpleNamespace(content=content,headers=headers),UploadFile=object,Optional=Optional,datetime=datetime,timedelta=timedelta,timezone=timezone,os=os,re=re,SHEET_NAME='LR Traffic Tracker',USERS_SHEET_NAME='Users',USER_HEADERS=['UserId','DisplayName','Username','PasswordHash','Role','Active'],ALLOWED_ROLES={'admin','editor','visitor'},get_current_user=lambda request:self.user,get_sheets_service=lambda:self.service,HTTPException=HTTPError,user_can_access_lr=user_can_access_lr,next_assigned_lr=next_assigned_lr,lr_identity=lr_identity,row_is_active=row_is_active,Form=lambda value:value,File=lambda value:value)
         exec(compile(ast.Module(body=nodes,type_ignores=[]),'range-api','exec'),self.scope)
         self.original=os.environ.get('SPREADSHEET_ID');os.environ['SPREADSHEET_ID']='test'
         fields=[n.target.id for model in tree.body if isinstance(model,ast.ClassDef) and model.name=='LRRecord' for n in model.body if isinstance(n,ast.AnnAssign)]
@@ -52,7 +52,7 @@ class RangeAPITest(unittest.TestCase):
         self.assertTrue(self.service.range.endswith('A1:H'))
 
     def test_list_all_roles(self):
-        self.rows=[self.row,['BLR-2026-2000']+['']*32]
+        self.rows=[self.row,['BLR-2026-2000']+['']*32+['A']]
         for role,count in [('admin',2),('editor',1),('visitor',1)]:
             self.user['role']=role
             result=self.call('list_lrs',None)
@@ -78,13 +78,13 @@ class RangeAPITest(unittest.TestCase):
         self.record.is_new=True;self.record.lr_number=''
         self.call('upsert_lr',self.record,None)
         self.assertEqual(self.saved['body']['values'][0][0],'BLR-2026-1011')
-        self.rows=[['BLR-2026-1020']+['']*32];self.saved=None;self.record.lr_number=''
+        self.rows=[['BLR-2026-1020']+['']*32+['A']];self.saved=None;self.record.lr_number=''
         with self.assertRaises(HTTPError) as error:self.call('upsert_lr',self.record,None)
         self.assertEqual(error.exception.status_code,403);self.assertIsNone(self.saved)
 
     def test_export_enforces_role_range_and_authentication(self):
         import csv,io
-        self.rows=[self.row,['BLR-2026-2000']+['']*32]
+        self.rows=[self.row,['BLR-2026-2000']+['']*32+['A']]
         for role,count in [('admin',2),('editor',1),('visitor',1)]:
             self.user['role']=role
             response=self.call('download_lr_export',SimpleNamespace(filters={}),None)
@@ -94,6 +94,40 @@ class RangeAPITest(unittest.TestCase):
         self.scope['get_current_user']=lambda request:None
         with self.assertRaises(HTTPError) as error:self.call('download_lr_export',SimpleNamespace(filters={}),None)
         self.assertEqual(error.exception.status_code,401)
+
+    def test_only_active_rows_are_visible_to_all_roles(self):
+        import csv,io
+        active=list(self.row);inactive=list(self.row);inactive[0]='BLR-2026-1011';inactive[33]='I'
+        blank=list(self.row);blank[0]='BLR-2026-1012';blank[33]=''
+        self.rows=[active,inactive,blank]
+        for role in ['admin','editor','visitor']:
+            self.user['role']=role
+            result=self.call('list_lrs',None)
+            self.assertEqual([r['lr_number'] for r in result['records']],['BLR-2026-1010'])
+            response=self.call('download_lr_export',SimpleNamespace(filters={}),None)
+            exported=list(csv.reader(io.StringIO(response.content.decode('utf-8-sig'))))
+            self.assertEqual(len(exported),2)
+            with self.assertRaises(HTTPError) as error:self.call('download_invoice',None,11,'consignor')
+            self.assertEqual(error.exception.status_code,404)
+
+    def test_inactive_rows_cannot_be_updated_uploaded_or_reused(self):
+        self.row[33]='I'
+        for role in ['admin','editor']:
+            self.user['role']=role
+            with self.assertRaises(HTTPError) as error:self.call('upsert_lr',self.record,None)
+            self.assertEqual(error.exception.status_code,404);self.assertIsNone(self.saved)
+            with self.assertRaises(HTTPError) as error:self.call('upload_lr_image',None,self.record.lr_number,False,None)
+            self.assertEqual(error.exception.status_code,404)
+            self.record.is_new=True
+            with self.assertRaises(HTTPError) as error:self.call('upsert_lr',self.record,None)
+            self.assertEqual(error.exception.status_code,409)
+            self.record.is_new=False
+
+    def test_new_records_default_to_active(self):
+        self.record.is_new=True;self.record.lr_number='BLR-2026-1018'
+        self.call('upsert_lr',self.record,None)
+        self.assertEqual(self.saved['body']['values'][0][33],'A')
+        self.assertTrue(self.saved['range'].endswith('AH11'))
 
     def test_manual_number_is_preserved_and_duplicates_rejected(self):
         self.record.is_new=True;self.record.lr_number='BLR-2026-1018'
@@ -121,7 +155,7 @@ class RangeAPITest(unittest.TestCase):
         self.assertEqual(error.exception.status_code,400)
 
     def test_invoice_cannot_read_outside_range(self):
-        self.rows=[['BLR-2026-2000']+['']*32]
+        self.rows=[['BLR-2026-2000']+['']*32+['A']]
         with self.assertRaises(HTTPError) as error:self.call('download_invoice',None,10,'consignor')
         self.assertEqual(error.exception.status_code,404)
 

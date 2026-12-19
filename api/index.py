@@ -16,7 +16,7 @@ from googleapiclient.discovery import build
 from vercel import blob
 from api.invoice import build_invoice
 from api.export import export_csv
-from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity
+from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity, row_is_active
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
 
@@ -492,7 +492,7 @@ async def list_lrs(request: Request):
             .values()
             .get(
                 spreadsheetId=spreadsheet_id,
-                range=f"'{SHEET_NAME}'!A10:AG",
+                range=f"'{SHEET_NAME}'!A10:AH",
                 valueRenderOption="UNFORMATTED_VALUE",
                 dateTimeRenderOption="SERIAL_NUMBER",
             )
@@ -501,9 +501,9 @@ async def list_lrs(request: Request):
         rows = result.get("values", [])
         records = []
         for idx, row in enumerate(rows, start=10):
-            if not row or not str(row[0]).strip():
+            if not row or not str(row[0]).strip() or not row_is_active(row):
                 continue
-            padded = row[:33] + [""] * max(0, 33 - len(row))
+            padded = row[:34] + [""] * max(0, 34 - len(row))
             for column in (5, 8, 18, 19):
                 padded[column] = sheet_date_for_form(padded[column])
             padded = [str(value) if value is not None else "" for value in padded]
@@ -542,6 +542,7 @@ async def list_lrs(request: Request):
                 "pan_card_image": padded[30],
                 "received_copy": padded[31],
                 "created_by_user_id": str(padded[32]).strip(),
+                "active_flag": str(padded[33]).strip().upper(),
             })
         records = [record for record in records if user_can_access_lr(user, record["lr_number"])]
         return {
@@ -603,7 +604,7 @@ async def upsert_lr(record: LRRecord, request: Request):
         rows = (
             service.spreadsheets()
             .values()
-            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AG")
+            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AH")
             .execute()
             .get("values", [])
         )
@@ -630,9 +631,11 @@ async def upsert_lr(record: LRRecord, request: Request):
             for i, row in enumerate(rows):
                 cell_value = str(row[0]).strip() if row else ""
                 if cell_value.casefold() == record.lr_number.strip().casefold():
+                    if not row_is_active(row):
+                        raise HTTPException(status_code=404, detail="Active LR record not found.")
                     target_row = 10 + i
                     action = "updated"
-                    padded_existing = row[:33] + [""] * max(0, 33 - len(row))
+                    padded_existing = row[:34] + [""] * max(0, 34 - len(row))
                     created_by_user_id = str(padded_existing[32]).strip()
                     break
 
@@ -677,11 +680,12 @@ async def upsert_lr(record: LRRecord, request: Request):
             record.pan_card_image,
             record.received_copy,
             int(created_by_user_id) if created_by_user_id else "",
+            "A",
         ]
 
         service.spreadsheets().values().update(
             spreadsheetId=spreadsheet_id,
-            range=f"'{SHEET_NAME}'!A{target_row}:AG{target_row}",
+            range=f"'{SHEET_NAME}'!A{target_row}:AH{target_row}",
             valueInputOption="USER_ENTERED",
             body={"values": [row_values]},
         ).execute()
@@ -714,21 +718,21 @@ async def upload_lr_image(
 
     if not user_can_access_lr(user, lr_number):
         raise HTTPException(status_code=403, detail="This LR is outside your assigned range.")
-    if is_new or user["role"] == "editor":
+    if user["role"] in {"admin", "editor"}:
         spreadsheet_id = os.getenv("SPREADSHEET_ID")
         rows = (
             get_sheets_service()
             .spreadsheets()
             .values()
-            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AG")
+            .get(spreadsheetId=spreadsheet_id, range=f"'{SHEET_NAME}'!A10:AH")
             .execute()
             .get("values", [])
         )
         if is_new:
             lr_number = validate_new_lr(user, rows, lr_number)
         else:
-            if not any(row and str(row[0]).strip().casefold() == lr_number.strip().casefold() for row in rows):
-                raise HTTPException(status_code=404, detail="LR record not found.")
+            if not any(row and row_is_active(row) and str(row[0]).strip().casefold() == lr_number.strip().casefold() for row in rows):
+                raise HTTPException(status_code=404, detail="Active LR record not found.")
 
     received_copy = request.url.path == "/api/lrs/received-copy"
     allowed_types = {"image/jpeg", "image/png", "image/webp", "image/gif"}
