@@ -19,6 +19,8 @@ from api.export import export_csv
 from api.reports import build_reports, report_csv
 from api.finance import (SHEET as FINANCE_SHEET, HEADERS as FINANCE_HEADERS, parse_events,
                          summary as finance_summary, make_event, event_row)
+from api.expenses import (EXPENSE_SHEET, snapshot as expense_snapshot, validate_fields as validate_expense_fields,
+                          make_append as make_expense_append, make_updates as make_expense_updates)
 from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity, row_is_active
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -763,6 +765,112 @@ async def export_finance(request: Request, report: str = "balances"):
                       "rows": rows, "numeric_columns": numeric})
     return Response(csv, media_type="text/csv; charset=utf-8", headers={
         "Content-Disposition": f'attachment; filename="BLR-Finance-{report}-{entry_today()}.csv"'})
+
+
+class ExpenseWriteRequest(BaseModel):
+    schema_version: str = Field(min_length=64, max_length=64)
+    fields: dict[str, str]
+    version: Optional[str] = Field(default=None, max_length=64)
+
+
+def read_expense_snapshot(service, spreadsheet_id):
+    values = service.spreadsheets().values()
+    args = {"spreadsheetId": spreadsheet_id, "range": f"'{EXPENSE_SHEET}'!A1:AZ",
+            "dateTimeRenderOption": "SERIAL_NUMBER"}
+    current = values.get(**args, valueRenderOption="UNFORMATTED_VALUE").execute().get("values", [])
+    formulas = values.get(**args, valueRenderOption="FORMULA").execute().get("values", [])
+    return expense_snapshot(current, formulas)
+
+
+def expense_sheet_id(service, spreadsheet_id):
+    sheets = service.spreadsheets().get(
+        spreadsheetId=spreadsheet_id, fields="sheets(properties(sheetId,title))"
+    ).execute().get("sheets", [])
+    matches = [s["properties"]["sheetId"] for s in sheets if s["properties"]["title"] == EXPENSE_SHEET]
+    if len(matches) != 1:
+        raise ValueError("The existing Expenses tab was not found. No changes made.")
+    return matches[0]
+
+
+async def expense_lrs(request, data):
+    if "lr" not in data["schema"]["positions"]:
+        return []
+    ledger = await list_lrs(request)
+    return [r["lr_number"] for r in ledger["records"]]
+
+
+@app.get("/api/expenses")
+async def get_expenses(request: Request):
+    require_finance_admin(request)
+    try:
+        service, spreadsheet_id = finance_connection()
+        data = read_expense_snapshot(service, spreadsheet_id)
+        data["lr_numbers"] = await expense_lrs(request, data)
+        return {key:value for key,value in data.items() if key!="schema"}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=503, detail="The Expenses sheet could not be read. No changes made.")
+
+
+async def write_expense(request, payload, row_number=None):
+    require_finance_admin(request)
+    try:
+        service, spreadsheet_id = finance_connection()
+        current = read_expense_snapshot(service, spreadsheet_id)
+        if current["schema_version"] != payload.schema_version:
+            raise ValueError("Expense columns changed. Refresh before saving.")
+        before = next((r for r in current["rows"] if r["row_number"] == row_number), None) if row_number is not None else None
+        if row_number is not None and (not before or not before["editable"] or before["version"] != payload.version):
+            raise ValueError("Expense row changed, is inactive or contains a formula. Refresh before editing.")
+        if row_number is None and (not current["can_add"] or payload.version is not None):
+            raise ValueError("Expense sheet has a formula or total row, or the form is stale. No append was attempted.")
+        lrs = await expense_lrs(request, current)
+        data = validate_expense_fields(payload.fields, current["schema"], entry_today(), lrs, before["fields"] if before else None)
+        sheet_id = expense_sheet_id(service, spreadsheet_id)
+        # Re-read immediately before writing; a sorted or edited row must not be overwritten.
+        latest = read_expense_snapshot(service, spreadsheet_id)
+        if latest["schema_version"] != current["schema_version"]:
+            raise ValueError("Expense sheet headers changed. Refresh.")
+        if before:
+            check = next((r for r in latest["rows"] if r["row_number"] == row_number), None)
+            if not check or check["version"] != before["version"]:
+                raise ValueError("Expense row changed. Refresh and review.")
+            changes = make_expense_updates(current["schema"], before["fields"], data, row_number, sheet_id)
+            if not changes:
+                return {"status":"unchanged"}
+        else:
+            if not latest["can_add"]:
+                raise ValueError("Expense sheet changed. No append was attempted.")
+            def identical(row):
+                try:
+                    from decimal import Decimal
+                    return all(Decimal(row["fields"][k].replace(",","").replace("₹",""))==Decimal(v) if k=="amount" else row["fields"].get(k)==v for k,v in data.items())
+                except (ArithmeticError, ValueError, KeyError):
+                    return False
+            if any(r["active"] and identical(r) for r in latest["rows"]):
+                raise ValueError("An identical expense already exists. Review it before recording another; use a distinct reference or description for a legitimate separate expense.")
+            changes = [make_expense_append(current["schema"], data, sheet_id)]
+        service.spreadsheets().batchUpdate(spreadsheetId=spreadsheet_id, body={"requests":changes}).execute()
+        return {"status":"saved"}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Save could not be confirmed. Refresh the expense list before retrying.")
+
+
+@app.post("/api/expenses")
+async def add_expense(payload: ExpenseWriteRequest, request: Request):
+    return await write_expense(request, payload)
+
+
+@app.patch("/api/expenses/{row_number}")
+async def update_expense(row_number: int, payload: ExpenseWriteRequest, request: Request):
+    return await write_expense(request, payload, row_number)
 
 
 @app.post("/api/lrs/export")

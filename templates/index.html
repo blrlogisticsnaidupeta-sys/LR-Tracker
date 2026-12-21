@@ -178,10 +178,11 @@
         </div>
       </div>
 
-      <div class="flex items-center gap-2.5">
+      <div class="flex flex-wrap justify-end items-center gap-2.5">
         <span class="hidden sm:inline text-xs text-slate-300" aria-label="Signed in user">{{ username }}</span>
         {% if role == 'admin' and finance_enabled %}
         <button type="button" onclick="toggleFinance()" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-lg">Finance desk</button>
+        <button type="button" onclick="toggleExpenses()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg">Expenses</button>
         {% endif %}
         <button type="button" onclick="toggleReports()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg">Reports</button>
         {% if role in ['admin', 'editor'] %}
@@ -291,6 +292,23 @@
     </section>
 
     {% if role == 'admin' and finance_enabled %}
+    <section id="expensesPanel" hidden class="mb-8 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden" aria-labelledby="expensesTitle">
+      <div class="px-5 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div><p class="text-xs text-amber-600 font-bold uppercase tracking-wider">Admin • expenditure register</p><h2 id="expensesTitle" class="text-lg font-bold">Expenses</h2><p class="text-xs text-slate-500 mt-1">Add and update the existing Expenses sheet. Expenses are separate from transporter payments and gross profit.</p></div>
+        <div class="flex gap-2"><button type="button" onclick="loadExpenses()" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Refresh</button><button type="button" onclick="toggleExpenses()" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Close</button></div>
+      </div>
+      <p id="expensesNotice" role="status" class="px-5 py-3 text-sm"></p>
+      <div id="expensesContent" hidden class="space-y-5 pb-5">
+        <form id="expenseForm" class="mx-5 rounded-xl border border-slate-200 bg-slate-50 p-4">
+          <div class="flex items-center justify-between gap-2 mb-3"><h3 id="expenseFormTitle" class="font-bold">Add expense</h3><button id="expenseCancel" type="button" onclick="resetExpenseForm()" class="hidden px-3 py-1.5 border rounded-lg text-sm">Cancel edit</button></div>
+          <div id="expenseFields" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3"></div>
+          <datalist id="expenseLRs"></datalist>
+          <div class="flex flex-wrap items-center gap-3 mt-4"><button id="expenseSave" type="submit" class="rounded-lg bg-amber-600 text-white px-4 py-2 text-sm font-semibold disabled:opacity-50">Save expense</button><p id="expenseError" role="alert" class="text-sm text-red-700"></p></div>
+        </form>
+        <div class="px-5 flex flex-wrap items-center justify-between gap-3"><h3 class="font-bold">Expense register <span id="expenseCount" class="text-xs text-slate-500"></span></h3><input id="expenseFilter" aria-label="Search expenses" placeholder="Search date, description, LR…" class="border rounded-lg px-3 py-2 text-sm"></div>
+        <div class="overflow-auto max-h-[520px]"><table class="min-w-full text-xs text-left"><thead id="expenseHead" class="sticky top-0 bg-slate-100"></thead><tbody id="expenseBody" class="divide-y divide-slate-100"></tbody></table></div>
+      </div>
+    </section>
     <section id="financePanel" hidden class="mb-8 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden" aria-labelledby="financeTitle">
       <div class="px-5 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div><p class="text-xs font-bold uppercase tracking-wider text-amber-600">Admin • reconciliation</p><h2 id="financeTitle" class="text-lg font-bold text-slate-900">LR finance desk</h2><p class="text-xs text-slate-500 mt-1">Record verified financial events, not bank transfers. Existing LR entries stay unchanged.</p></div>
@@ -1470,6 +1488,78 @@
       catch(error){fin("financeError").textContent=error.message+" Review history before retrying; the same event ID will be reused.";}
       finally{fin("financeSave").disabled=false;}
     });
+    }
+
+    let expenseData=null,expenseEditing=null,expenseLoading=false,expenseSaving=false;
+    async function toggleExpenses(){
+      const panel=fin("expensesPanel"); panel.hidden=!panel.hidden;
+      if(!panel.hidden){panel.scrollIntoView({behavior:"smooth",block:"start"});await loadExpenses();}
+    }
+    const expenseDateToday=()=>{const p=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(x=>[x.type,x.value]));return p.year+"-"+p.month+"-"+p.day;};
+    function resetExpenseForm(row=null){
+      expenseEditing=row;fin("expenseFormTitle").textContent=row?"Edit expense (sheet row "+row.row_number+")":"Add expense";
+      fin("expenseCancel").classList.toggle("hidden",!row);fin("expenseError").textContent="";
+      fin("expenseFields").replaceChildren();
+      for(const f of expenseData.fields){
+        const wrap=document.createElement("div"),label=document.createElement("label"),input=document.createElement("input");
+        input.id="expense-field-"+f.key;input.name=f.key;label.htmlFor=input.id;label.className="block text-xs font-semibold mb-1";label.textContent=f.label+(f.key==="amount"?" (₹)":"");
+        input.className="w-full border rounded-lg p-2 text-sm bg-white";
+        input.type=f.key==="date"?"date":f.key==="amount"?"number":"text";
+        if(f.key==="date"){input.required=true;input.max=expenseDateToday();}
+        if(f.key==="amount"){input.required=true;input.min="0.01";input.max="999999999.99";input.step="0.01";}
+        if(f.key==="lr")input.setAttribute("list","expenseLRs");
+        if(f.key!=="date"&&f.key!=="amount")input.maxLength=300;
+        let value=row?.fields[f.key]??(f.key==="date"?expenseDateToday():"");
+        if(f.key==="amount")value=String(value).replace(/[₹,]/g,"").trim();
+        input.value=value;wrap.append(label,input);
+        if(f.key==="date"&&row&&!value&&row.date_original){const note=document.createElement("p");note.className="text-xs text-amber-800";note.textContent="Confirm original date: "+row.date_original;wrap.append(note);}
+        fin("expenseFields").append(wrap);
+      }
+      fin("expenseSave").textContent=row?"Update expense":"Save expense";
+      fin("expenseSave").disabled=expenseSaving||(!row&&!expenseData.can_add);
+      if(!row&&!expenseData.can_add)fin("expenseError").textContent="Add disabled because the sheet contains formulas or totals. Existing non-formula rows may be edited.";
+    }
+    function renderExpenses(){
+      if(!expenseData)return;
+      const q=fin("expenseFilter").value.trim().toLowerCase();
+      const rows=expenseData.rows.filter(r=>[...Object.values(r.fields),r.date_original].some(v=>String(v).toLowerCase().includes(q)));
+      fin("expenseCount").textContent="("+rows.length+" records)";
+      financeTable("expenseHead","expenseBody",[...expenseData.fields.map(f=>f.label),"Status"],rows.map(r=>[
+        ...expenseData.fields.map(f=>f.key==="date"?(r.fields.date||r.date_original||"—"):f.key==="amount"&&Number.isFinite(Number(String(r.fields.amount).replace(/[₹,]/g,"")))&&r.fields.amount?moneyINR(String(r.fields.amount).replace(/[₹,]/g,"")):r.fields[f.key]),
+        !r.active?"Inactive":r.editable?"Active":"Formula-protected"]),i=>{
+        if(!rows[i].editable)return null;const b=document.createElement("button");b.type="button";b.className="px-3 py-1 border rounded-lg text-xs font-semibold";b.textContent="Edit";
+        b.onclick=()=>{resetExpenseForm(rows[i]);fin("expenseForm").scrollIntoView({block:"center",behavior:"smooth"});};return b;
+      });
+    }
+    async function loadExpenses(){
+      if(expenseLoading||expenseSaving)return;expenseLoading=true;
+      fin("expensesNotice").textContent="Loading the existing Expenses sheet…";
+      fin("expensesContent").hidden=true;
+      try{
+        expenseData=await financeFetch("/api/expenses");
+        fin("expenseLRs").replaceChildren(...expenseData.lr_numbers.map(lr=>new Option(lr,lr)));
+        fin("expensesContent").hidden=false;resetExpenseForm();renderExpenses();
+        fin("expensesNotice").textContent="Live expense records. Only recognized input cells are editable; existing formulas and unrecognized columns are untouched.";
+      }catch(e){expenseData=null;fin("expensesNotice").textContent=e.message;}
+      finally{expenseLoading=false;}
+    }
+    if(fin("expensesPanel")){
+      fin("expenseFilter").addEventListener("input",renderExpenses);
+      fin("expenseForm").addEventListener("submit",async e=>{
+        e.preventDefault();if(expenseSaving||!expenseData)return;
+        const row=expenseEditing;
+        const fields=Object.fromEntries(new FormData(e.currentTarget));
+        if(!confirm(row?"Update this expense in the existing Expenses sheet?":"Record this expense in the existing Expenses sheet? No money moves."))return;
+        expenseSaving=true;fin("expenseSave").disabled=true;fin("expenseError").textContent="";
+        try{
+          const payload={schema_version:expenseData.schema_version,fields};
+          if(row)payload.version=row.version;
+          const result=await financeFetch(row?"/api/expenses/"+row.row_number:"/api/expenses",row?"PATCH":"POST",payload);
+          expenseSaving=false;await loadExpenses();if(expenseData)fin("expensesNotice").textContent=result.status==="unchanged"?"No changes required.":"Expense saved; register refreshed.";
+          if(!fin("reportsPanel").hidden)await loadReports();
+        }catch(err){fin("expenseError").textContent=err.message+" Refresh and verify the existing record before retrying.";}
+        finally{expenseSaving=false;fin("expenseSave").disabled=!expenseEditing&&!expenseData?.can_add;}
+      });
     }
 
     let reportData = null;
