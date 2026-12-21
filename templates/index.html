@@ -180,6 +180,9 @@
 
       <div class="flex items-center gap-2.5">
         <span class="hidden sm:inline text-xs text-slate-300" aria-label="Signed in user">{{ username }}</span>
+        {% if role == 'admin' and finance_enabled %}
+        <button type="button" onclick="toggleFinance()" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-lg">Finance desk</button>
+        {% endif %}
         <button type="button" onclick="toggleReports()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg">Reports</button>
         {% if role in ['admin', 'editor'] %}
         <button id="newLRButton" onclick="openNewLR()"
@@ -286,6 +289,41 @@
       <div class="px-5 py-3 space-y-1"><p id="reportsNote" class="text-xs text-slate-500"></p><p id="reportsWarning" role="status" class="text-xs text-amber-800"></p><p id="reportsError" role="alert" class="text-sm text-red-700"></p><p id="reportsCount" class="text-xs font-semibold text-slate-700"></p></div>
       <div class="overflow-auto max-h-[540px]"><table class="min-w-full text-xs text-left"><thead id="reportHead" class="sticky top-0 bg-slate-100 text-slate-600"></thead><tbody id="reportBody" class="divide-y divide-slate-100"></tbody></table></div>
     </section>
+
+    {% if role == 'admin' and finance_enabled %}
+    <section id="financePanel" hidden class="mb-8 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden" aria-labelledby="financeTitle">
+      <div class="px-5 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+        <div><p class="text-xs font-bold uppercase tracking-wider text-amber-600">Admin • reconciliation</p><h2 id="financeTitle" class="text-lg font-bold text-slate-900">LR finance desk</h2><p class="text-xs text-slate-500 mt-1">Record verified financial events, not bank transfers. Existing LR entries stay unchanged.</p></div>
+        <div class="flex gap-2"><button type="button" onclick="loadFinance()" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Refresh</button><button type="button" onclick="toggleFinance()" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Close</button></div>
+      </div>
+      <p id="financeNotice" role="status" class="px-5 py-3 text-sm text-slate-700"></p>
+      <div id="financeSetup" hidden class="px-5 pb-5"><p class="text-sm">Set up a separate, append-only finance-event tab. This does not overwrite the LR or Expenses sheets.</p><button type="button" id="financeSetupBtn" onclick="initializeFinance()" class="mt-2 px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold">Initialize finance tab</button></div>
+      <div id="financeContent" hidden class="space-y-5 pb-5">
+        <div id="financeCards" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 px-5"></div>
+        <p class="px-5 text-xs text-slate-600">Customer receivables use actual recorded invoice totals (including applicable tax) minus recorded receipts. Unknown invoices/receipts must be reconciled. Controlled transporter payable uses confirmed opening advance plus new payments; recorded legacy balances remain separate. Gross profit excludes GST and overheads, not a cash balance or net profit.</p>
+        <form id="financeForm" class="mx-5 rounded-xl border border-slate-200 bg-slate-50 p-4 grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+          <div><label for="financeLR" class="block text-xs font-semibold mb-1">LR number</label><select id="financeLR" name="lr_number" required class="w-full border rounded-lg p-2 text-sm bg-white"></select></div>
+          <div><label for="financeKind" class="block text-xs font-semibold mb-1">Event type</label><select id="financeKind" name="kind" required class="w-full border rounded-lg p-2 text-sm bg-white">
+            <option value="customer_invoice">Actual customer invoice</option><option value="customer_receipt">Customer receipt</option><option value="transporter_opening">Confirm existing advance (opening)</option><option value="transporter_advance_match">Historical advance evidence (no deduction)</option><option value="transporter_payment">Additional transporter payment</option><option value="reverse">Reverse incorrect event</option></select></div>
+          <div><label for="financeDate" class="block text-xs font-semibold mb-1">Transaction / opening date</label><input id="financeDate" name="date" type="date" required class="w-full border rounded-lg p-2 text-sm"></div>
+          <div><label for="financeAmount" class="block text-xs font-semibold mb-1">Amount (₹)</label><input id="financeAmount" name="amount" inputmode="decimal" type="text" pattern="[0-9]{1,9}(\.[0-9]{1,2})?" placeholder="0.00" required class="w-full border rounded-lg p-2 text-sm"></div>
+          <div><label for="financeRef" class="block text-xs font-semibold mb-1">Invoice / bank reference</label><input id="financeRef" name="reference" maxlength="100" required class="w-full border rounded-lg p-2 text-sm"></div>
+          <div><label for="financeNote" class="block text-xs font-semibold mb-1">Note / reversal reason</label><input id="financeNote" name="note" maxlength="240" class="w-full border rounded-lg p-2 text-sm"></div>
+          <div id="financeReverseWrap" hidden><label for="financeReverse" class="block text-xs font-semibold mb-1">Event ID to reverse</label><input id="financeReverse" name="reverses" maxlength="36" class="w-full border rounded-lg p-2 text-sm"></div>
+          <div class="self-end"><button id="financeSave" type="submit" class="w-full rounded-lg bg-amber-600 text-white px-4 py-2 text-sm font-semibold disabled:opacity-60">Record event</button></div>
+          <p id="financeHint" class="col-span-full text-xs text-slate-600">Use the actual issued invoice and verified bank reference. Do not record the same transaction twice.</p>
+          <p id="financeError" role="alert" class="col-span-full text-sm text-red-700"></p>
+        </form>
+        <div class="px-5 flex flex-wrap items-center justify-between gap-3">
+          <h3 class="font-bold">LR balances and collection status</h3><input id="financeFilter" aria-label="Filter finance records by LR" placeholder="Search LR number" class="border rounded-lg px-3 py-2 text-sm">
+          <div class="flex gap-2"><a href="/api/finance/export?report=balances" class="text-sm font-semibold text-amber-800 underline">Export balances CSV</a><a href="/api/finance/export?report=history" class="text-sm font-semibold text-amber-800 underline">Export history CSV</a></div>
+        </div>
+        <div class="overflow-auto max-h-[450px]"><table class="min-w-full text-xs text-left"><thead id="financeBalanceHead" class="sticky top-0 bg-slate-100"></thead><tbody id="financeBalanceBody" class="divide-y divide-slate-100"></tbody></table></div>
+        <h3 class="px-5 font-bold">Append-only payment history</h3>
+        <div class="overflow-auto max-h-[450px]"><table class="min-w-full text-xs text-left"><thead id="financeHistoryHead" class="sticky top-0 bg-slate-100"></thead><tbody id="financeHistoryBody" class="divide-y divide-slate-100"></tbody></table></div>
+      </div>
+    </section>
+    {% endif %}
 
     <!-- Alert Banner -->
     <div id="alertBox" class="hidden mb-6 p-4 rounded-xl text-sm font-medium"></div>
@@ -1322,6 +1360,116 @@
       } catch {
         return "—";
       }
+    }
+
+    let financeData = null, financeBusy = false, financeEventId = null;
+    const moneyINR = value => value === null || value === undefined || value === "" ? "Unknown" : new Intl.NumberFormat("en-IN", {style:"currency",currency:"INR",maximumFractionDigits:2}).format(Number(value));
+    const financeLabels = {customer_invoice:"Customer invoice",customer_receipt:"Customer receipt",transporter_opening:"Confirmed opening",transporter_advance_match:"Historical evidence",transporter_payment:"Additional payment",reverse:"Reversal"};
+    const fin = id => document.getElementById(id);
+    async function financeFetch(path, method="GET", payload=null) {
+      const options = {method, cache:"no-store"};
+      if (payload !== null) {options.headers={"Content-Type":"application/json"};options.body=JSON.stringify(payload);}
+      const response = await fetch(path, options), data = await response.json();
+      if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the entered finance details.");
+      return data;
+    }
+    async function toggleFinance() {
+      const panel=fin("financePanel");panel.hidden=!panel.hidden;
+      if (!panel.hidden) {panel.scrollIntoView({behavior:"smooth",block:"start"});await loadFinance();}
+    }
+    async function loadFinance() {
+      if (financeBusy) return;
+      financeBusy=true;fin("financeNotice").textContent="Loading live finance records…";
+      fin("financeContent").hidden=true;fin("financeSetup").hidden=true;
+      try {
+        financeData=await financeFetch("/api/finance");
+        fin("financeSetup").hidden=financeData.ready;
+        fin("financeContent").hidden=!financeData.ready;
+        fin("financeNotice").textContent=financeData.ready ?
+          (financeData.duplicate_lrs.length || financeData.unmatched_lrs.length ? "Warning: duplicate or unmatched LRs require reconciliation. They are excluded from controlled balances." : "Live finance-event ledger loaded. Amounts reflect recorded events only.") : financeData.message;
+        if (financeData.ready) {
+          const select=fin("financeLR"), previously=select.value;
+          select.replaceChildren(new Option("Select LR",""));
+          financeData.rows.filter(r=>String(r.status).toLowerCase()!=="cancelled").forEach(r=>select.add(new Option(r.lr_number+" · "+(r.vehicle||"No vehicle"),r.lr_number)));
+          if (Array.from(select.options).some(x=>x.value===previously)) select.value=previously;
+          if (!fin("financeDate").value) { const parts=Object.fromEntries(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Kolkata",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date()).map(p=>[p.type,p.value]));fin("financeDate").value=parts.year+"-"+parts.month+"-"+parts.day; }
+          renderFinance();updateFinanceForm();
+        }
+      } catch(error) {financeData=null;fin("financeNotice").textContent=error.message;}
+      finally {financeBusy=false;}
+    }
+    async function initializeFinance() {
+      if (!confirm("Create the separate LR Finance Events tab? This will not modify the current LR ledger.")) return;
+      fin("financeSetupBtn").disabled=true;
+      try {await financeFetch("/api/finance/setup","POST",{});await loadFinance();}
+      catch(error){fin("financeNotice").textContent=error.message;}
+      finally {fin("financeSetupBtn").disabled=false;}
+    }
+    function financeTable(headId, bodyId, columns, rows, action=null) {
+      const head=fin(headId), body=fin(bodyId);head.replaceChildren();body.replaceChildren();
+      const hr=document.createElement("tr");
+      columns.forEach(label=>{const th=document.createElement("th");th.scope="col";th.className="px-3 py-3 whitespace-nowrap";th.textContent=label;hr.append(th);});
+      if (action) {const th=document.createElement("th");th.textContent="Action";th.scope="col";hr.append(th);}
+      head.append(hr);
+      rows.forEach((row,i)=>{const tr=document.createElement("tr");row.forEach(value=>{const td=document.createElement("td");td.className="px-3 py-2 whitespace-nowrap";td.textContent=value??"—";tr.append(td);});
+        if(action){const td=document.createElement("td");const b=action(i);if(b)td.append(b);tr.append(td);}body.append(tr);});
+      if(!rows.length){const tr=document.createElement("tr"),td=document.createElement("td");td.colSpan=columns.length+(action?1:0);td.className="p-4 text-slate-500";td.textContent="No matching entries.";tr.append(td);body.append(tr);}
+    }
+    function renderFinance() {
+      if (!financeData?.ready) return;
+      const active=financeData.rows.filter(r=>String(r.status).toLowerCase()!=="cancelled");
+      const due = field => active.filter(r=>r[field]!==null && Number(r[field])>0).reduce((total,r)=>total+Number(r[field]),0);
+      const known=field=>active.filter(r=>r[field]!==null).length;
+      const cards=[["Recorded customer receivable",known("receivable") ? moneyINR(due("receivable")) : "Unknown",known("receivable")+" / "+active.length+" LRs have recorded invoices"],
+        ["Controlled transporter payable",known("payable") ? moneyINR(due("payable")) : "Unknown",known("payable")+" / "+active.length+" LRs have reconciled openings"],
+        ["Recorded customer receipts",moneyINR(active.reduce((n,r)=>n+Number(r.receipt_total||0),0)),"Receipt history only; not bank-reconciled by default"],
+        ["Additional transporter payments",moneyINR(active.reduce((n,r)=>n+Number(r.additional_paid||0),0)),"Excludes saved advance and historical evidence"]];
+      fin("financeCards").replaceChildren(...cards.map(([label,value,detail])=>{const card=document.createElement("div");card.className="rounded-xl border border-slate-200 bg-white p-4";
+        for(const [text,css] of [[label,"text-xs font-semibold text-slate-600"],[value,"text-xl font-bold text-slate-900 my-1"],[detail,"text-xs text-slate-500"]]) {const p=document.createElement("p");p.className=css;p.textContent=text;card.append(p);}return card;}));
+      const query=fin("financeFilter").value.trim().toLowerCase();
+      const filtered=financeData.rows.filter(r=>r.lr_number.toLowerCase().includes(query));
+      financeTable("financeBalanceHead","financeBalanceBody",["LR", "Status", "Vehicle", "Actual invoices", "Received", "Recorded receivable", "Booking cost", "Saved advance", "Confirmed opening", "Historical evidence", "New payments", "Controlled payable", "Gross profit (before overheads)", "Review"],
+        filtered.map(r=>[r.lr_number,r.status,r.vehicle,...["invoice_total","receipt_total","receivable","booking","legacy_advance","opening","matched_advance","additional_paid","payable","gross_profit"].map(k=>moneyINR(r[k])),r.flags.join("; ")]));
+      const history=financeData.history.filter(r=>r.lr_number.toLowerCase().includes(query));
+      financeTable("financeHistoryHead","financeHistoryBody",["Date","LR","Event","Amount","Reference","Note","Recorded by","Event ID","Status"],
+        history.map(e=>[e.date,e.lr_number,financeLabels[e.kind]||e.kind,moneyINR(e.amount),e.reference,e.note,e.actor,e.id,e.reversed?"Reversed":e.kind==="reverse"?"Reversal of "+e.reverses:"Recorded"]), i=>{
+          const e=history[i];if(e.reversed||e.kind==="reverse")return null;
+          const b=document.createElement("button");b.type="button";b.className="px-2 py-1 border rounded text-xs";b.textContent="Prepare reversal";
+          b.onclick=()=>{const lr=fin("financeLR");if(!Array.from(lr.options).some(x=>x.value===e.lr_number))lr.add(new Option(e.lr_number,e.lr_number));
+            lr.value=e.lr_number;fin("financeKind").value="reverse";updateFinanceForm();fin("financeReverse").value=e.id;fin("financeNote").focus();fin("financeForm").scrollIntoView({block:"center",behavior:"smooth"});};return b;
+        });
+    }
+    function updateFinanceForm() {
+      const kind=fin("financeKind").value,row=financeData?.rows.find(r=>r.lr_number===fin("financeLR").value);
+      const reversing=kind==="reverse";fin("financeReverseWrap").hidden=!reversing;fin("financeReverse").required=reversing;fin("financeRef").required=!reversing;fin("financeNote").required=reversing;
+      if(!reversing)fin("financeReverse").value="";
+      fin("financeAmount").readOnly=kind==="transporter_opening"||reversing;
+      if(reversing)fin("financeAmount").value="0";
+      else if(kind==="transporter_opening")fin("financeAmount").value=row?.legacy_advance??"";
+      else if(fin("financeAmount").value==="0")fin("financeAmount").value="";
+      const hints={customer_invoice:"Enter actual verified invoice total including applicable tax; do not assume the generated LR PDF was issued.",
+        customer_receipt:"Enter the allocated receipt using its unique bank/payment reference. Missing invoices remain unknown.",
+        transporter_opening:"Confirm the existing advance as of this cutover date. Blank advances cannot be assumed to be zero.",
+        transporter_advance_match:"Historical bank evidence is already reflected in the opening advance; it does not reduce payable a second time.",
+        transporter_payment:"Record an actual additional payment after the confirmed opening; do not edit the legacy advance for the same payment.",
+        reverse:"A reversal preserves the original event and records a correction with a reason. It does not reverse a bank transaction."};
+      fin("financeHint").textContent=hints[kind];
+    }
+    if (fin("financePanel")) {
+    fin("financeFilter").addEventListener("input",renderFinance);
+    fin("financeKind").addEventListener("change",updateFinanceForm);fin("financeLR").addEventListener("change",updateFinanceForm);
+    fin("financeForm").addEventListener("submit",async event=>{
+      event.preventDefault();if(!financeData?.ready)return;
+      const form=event.currentTarget, payload=Object.fromEntries(new FormData(form));
+      if(!confirm("Record this verified "+(financeLabels[payload.kind]||"finance event")+" for "+payload.lr_number+"? This records history only; it does not move money."))return;
+      if(!financeEventId)financeEventId=crypto.randomUUID();payload.id=financeEventId;
+      fin("financeSave").disabled=true;fin("financeError").textContent="";
+      try {await financeFetch("/api/finance/events","POST",payload);financeEventId=null;
+        fin("financeRef").value="";fin("financeAmount").value="";fin("financeNote").value="";fin("financeReverse").value="";await loadFinance();
+        if(financeData?.ready)fin("financeNotice").textContent="Finance event recorded and verified.";}
+      catch(error){fin("financeError").textContent=error.message+" Review history before retrying; the same event ID will be reused.";}
+      finally{fin("financeSave").disabled=false;}
+    });
     }
 
     let reportData = null;
