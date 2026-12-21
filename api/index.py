@@ -17,6 +17,8 @@ from vercel import blob
 from api.invoice import build_invoice
 from api.export import export_csv
 from api.reports import build_reports, report_csv
+from api.finance import (SHEET as FINANCE_SHEET, HEADERS as FINANCE_HEADERS, parse_events,
+                         summary as finance_summary, make_event, event_row)
 from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity, row_is_active
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerificationError
@@ -151,6 +153,17 @@ class UserUpdate(BaseModel):
     password: Optional[str] = None
     role: Optional[str] = None
     active: Optional[bool] = None
+
+
+class FinanceEventRequest(BaseModel):
+    id: str = Field(max_length=36)
+    lr_number: str = Field(max_length=40)
+    kind: str = Field(max_length=40)
+    date: str = Field(max_length=10)
+    amount: str = Field(max_length=15)
+    reference: str = Field(default="", max_length=100)
+    note: str = Field(default="", max_length=240)
+    reverses: str = Field(default="", max_length=36)
 
 
 class ExportRequest(BaseModel):
@@ -435,6 +448,7 @@ async def serve_ui(request: Request):
             "request": request,
             "role": user["role"] if user else "",
             "username": user["display_name"] if user else "",
+            "finance_enabled": finance_enabled(),
         },
     )
 
@@ -593,6 +607,162 @@ async def download_report(request: Request, report_id: str, month: str = ""):
     return Response(report_csv(item), media_type="text/csv; charset=utf-8", headers={
         "Content-Disposition": f'attachment; filename="Report-{item["id"]}-{month or "all-months"}.csv"'
     })
+
+
+# This desk is disabled by default, including on Vercel preview deployments.
+# Enable it explicitly only against an isolated test spreadsheet until reviewed.
+def finance_enabled():
+    return os.getenv("FINANCE_DESK_ENABLED", "").strip().casefold() in {"1", "true", "yes"}
+
+
+def require_finance_admin(request):
+    if not finance_enabled():
+        raise HTTPException(status_code=404, detail="Finance desk is not enabled.")
+    if len(os.getenv("SESSION_SECRET", "")) < 32:
+        raise HTTPException(status_code=503, detail="Finance desk requires a configured secure session secret.")
+    user = get_current_user(request)
+    if not user:
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    if user["role"] != "admin":
+        raise HTTPException(status_code=403, detail="Finance desk is restricted to administrators.")
+    return user
+
+
+def finance_sheet_properties(service, spreadsheet_id):
+    response = service.spreadsheets().get(
+        spreadsheetId=spreadsheet_id, fields="sheets(properties(sheetId,title))"
+    ).execute()
+    return next((sheet["properties"] for sheet in response.get("sheets", [])
+                 if sheet.get("properties", {}).get("title") == FINANCE_SHEET), None)
+
+
+def finance_read_events(service, spreadsheet_id):
+    if finance_sheet_properties(service, spreadsheet_id) is None:
+        return None
+    values = service.spreadsheets().values().get(
+        spreadsheetId=spreadsheet_id, range=f"'{FINANCE_SHEET}'!A1:J",
+        valueRenderOption="UNFORMATTED_VALUE"
+    ).execute().get("values", [])
+    return parse_events(values)
+
+
+def finance_connection():
+    spreadsheet_id = os.getenv("SPREADSHEET_ID")
+    if not spreadsheet_id:
+        raise HTTPException(status_code=503, detail="Finance spreadsheet has not been configured.")
+    # Extra isolation guard: test deployment must explicitly identify the
+    # matching spreadsheet. No silent use of a production sheet.
+    allowed = os.getenv("FINANCE_SPREADSHEET_ID", "")
+    if not allowed or allowed != spreadsheet_id:
+        raise HTTPException(status_code=503, detail="Finance desk is not configured for this spreadsheet.")
+    return get_sheets_service(), spreadsheet_id
+
+
+@app.get("/api/finance")
+async def get_finance(request: Request):
+    require_finance_admin(request)
+    try:
+        service, spreadsheet_id = finance_connection()
+        events = finance_read_events(service, spreadsheet_id)
+        ledger = await list_lrs(request)
+        if events is None:
+            return {"ready": False, "message": "Initialize a separate finance-event tab to start. The LR ledger will not be changed."}
+        return {"ready": True, **finance_summary(ledger["records"], events)}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Finance data could not be read. No balance has been assumed.")
+
+
+@app.post("/api/finance/setup")
+async def initialize_finance(request: Request):
+    require_finance_admin(request)
+    try:
+        service, spreadsheet_id = finance_connection()
+        existing = finance_read_events(service, spreadsheet_id)
+        if existing is not None:
+            return {"ready": True, "created": False}
+        # Add tab and header atomically. Never overwrite a preexisting sheet.
+        existing_ids = {x["properties"]["sheetId"] for x in service.spreadsheets().get(
+            spreadsheetId=spreadsheet_id, fields="sheets(properties(sheetId))"
+        ).execute().get("sheets", [])}
+        sheet_id = uuid.uuid4().int % 2000000000 + 1
+        while sheet_id in existing_ids:
+            sheet_id = uuid.uuid4().int % 2000000000 + 1
+        requests = [
+            {"addSheet": {"properties": {"sheetId": sheet_id, "title": FINANCE_SHEET,
+                                         "gridProperties": {"rowCount": 1000, "columnCount": len(FINANCE_HEADERS), "frozenRowCount": 1}}}},
+            {"updateCells": {"start": {"sheetId": sheet_id, "rowIndex": 0, "columnIndex": 0},
+                             "rows": [{"values": [{"userEnteredValue": {"stringValue": label},
+                                                   "userEnteredFormat": {"textFormat": {"bold": True}}} for label in FINANCE_HEADERS]}],
+                             "fields": "userEnteredValue,userEnteredFormat"}},
+        ]
+        service.spreadsheets().batchUpdate(spreadsheetId=spreadsheet_id, body={"requests": requests}).execute()
+        if finance_read_events(service, spreadsheet_id) is None:
+            raise HTTPException(status_code=503, detail="Finance tab creation could not be verified. Refresh before trying again.")
+        return {"ready": True, "created": True}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Setup did not complete. Refresh and verify before trying again.")
+
+
+@app.post("/api/finance/events")
+async def record_finance_event(event: FinanceEventRequest, request: Request):
+    user = require_finance_admin(request)
+    try:
+        service, spreadsheet_id = finance_connection()
+        events = finance_read_events(service, spreadsheet_id)
+        if events is None:
+            raise HTTPException(status_code=409, detail="Initialize the finance tab before recording events.")
+        ledger = await list_lrs(request)
+        record, created = make_event(event.model_dump(), ledger["records"], events, user["user_id"],
+                                     entry_today(), datetime.now(timezone.utc).isoformat(timespec="seconds"))
+        if created:
+            # RAW protects text references and notes from formula execution.
+            service.spreadsheets().values().append(
+                spreadsheetId=spreadsheet_id, range=f"'{FINANCE_SHEET}'!A1:J",
+                valueInputOption="RAW", insertDataOption="INSERT_ROWS",
+                body={"values": [event_row(record)]}
+            ).execute()
+            confirmed = finance_read_events(service, spreadsheet_id)
+            if confirmed is None or not any(e["id"] == record["id"] for e in confirmed):
+                raise HTTPException(status_code=503, detail="Entry outcome is uncertain. Refresh and check history; do not enter the payment again.")
+        return {"status": "recorded", "id": record["id"], "created": created}
+    except HTTPException:
+        raise
+    except ValueError as exc:
+        raise HTTPException(status_code=409, detail=str(exc))
+    except Exception:
+        raise HTTPException(status_code=503, detail="Entry outcome is uncertain. Refresh and check history before retrying.")
+
+
+@app.get("/api/finance/export")
+async def export_finance(request: Request, report: str = "balances"):
+    data = await get_finance(request)
+    if not data["ready"]:
+        raise HTTPException(status_code=409, detail="Finance tab has not been initialized.")
+    if report == "balances":
+        fields = ["lr_number", "lr_date", "status", "customer", "vehicle", "invoice_total",
+                  "receipt_total", "receivable", "booking", "legacy_advance", "opening",
+                  "matched_advance", "additional_paid", "payable", "gross_profit", "flags"]
+        rows = [[("; ".join(row[field]) if field == "flags" else row[field]) for field in fields] for row in data["rows"]]
+        numeric = list(range(5, 15))
+    elif report == "history":
+        fields = ["id", "lr_number", "kind", "date", "amount", "reference", "note", "actor",
+                  "recorded_at", "reverses", "reversed"]
+        rows = [[row[field] for field in fields] for row in data["history"]]
+        numeric = [4]
+    else:
+        raise HTTPException(status_code=400, detail="Choose balances or history.")
+    csv = report_csv({"columns": [f.replace("_", " ").title() for f in fields],
+                      "rows": rows, "numeric_columns": numeric})
+    return Response(csv, media_type="text/csv; charset=utf-8", headers={
+        "Content-Disposition": f'attachment; filename="BLR-Finance-{report}-{entry_today()}.csv"'})
 
 
 @app.post("/api/lrs/export")
