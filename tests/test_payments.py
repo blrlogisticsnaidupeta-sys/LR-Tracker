@@ -6,11 +6,26 @@ from pathlib import Path
 from types import SimpleNamespace
 import unittest
 import uuid
+import subprocess
 from unittest.mock import patch
 from api import payments
 
 
 class PaymentTest(unittest.TestCase):
+    def test_submitted_lrs_leave_live_list_and_return_if_unsubmitted(self):
+        html=Path('templates/index.html').read_text(encoding='utf-8')
+        code=html[html.index('    let submittedInvoiceLRs='):html.index('    let paymentData=')]
+        checks="""
+const assert=require('node:assert/strict');
+const records=[{lr_number:'BLR-2026-1010'},{lr_number:'BLR-2026-1011'},{lr_number:'BLR-2026-1012'}];
+applyPaymentVisibility([{lr_number:'BLR-2026-01010',submitted_date:'2026-12-01',status:'Cleared'},{lr_number:'BLR-2026-1011',submitted_date:'2026-12-02',status:'Partially paid'},{lr_number:'BLR-2026-1012',status:'Not submitted'}]);
+assert.deepEqual(liveLedgerRecords(records),[records[2]]);
+assert.equal(records.length,3);
+applyPaymentVisibility([]);assert.equal(liveLedgerRecords(records).length,3);
+"""
+        result=subprocess.run(['node','-'],input=code+checks,text=True,capture_output=True)
+        self.assertEqual(result.returncode,0,result.stderr)
+
     def setUp(self):
         self.details=dict(stage='Submitted',submitted_date='2026-12-01',due_date='2026-12-10',invoice_total='11800',received_total='0',credit_date='',reference='',remarks='')
         self.records=[dict(lr_number='BLR-2026-1010',freight_amount='10000',consignor='Customer'),dict(lr_number='BLR-2026-2000',freight_amount='20000')]

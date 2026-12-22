@@ -609,6 +609,7 @@
           <div class="flex flex-wrap items-center gap-3">
             <h2 class="font-bold text-slate-900">Live LR Traffic Ledger</h2>
             <span id="filterSummary" role="status" aria-live="polite" class="rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600">Loading records...</span>
+            <span id="ledgerPaymentNotice" class="text-xs text-slate-500"></span>
           </div>
           <p class="text-xs text-slate-500 mt-1.5">Active LRs · Google Sheets · LR Traffic Tracker</p>
           <p id="lrAccessScope" class="text-xs text-amber-700 mt-1"></p>
@@ -1405,11 +1406,15 @@
       }
     }
 
+    let submittedInvoiceLRs=new Set();
+    function paymentLRKey(value){return String(value||'').trim().toUpperCase().replace(/-(\d+)$/,(_,n)=>'-'+String(Number(n)));}
+    function applyPaymentVisibility(rows){submittedInvoiceLRs=new Set((rows||[]).filter(r=>r.submitted_date).map(r=>paymentLRKey(r.lr_number)));}
+    function liveLedgerRecords(records){return records.filter(r=>!submittedInvoiceLRs.has(paymentLRKey(r.lr_number)));}
     let paymentData=null, paymentEditing=null, paymentUpdateId=null, paymentBusy=false;
     async function togglePayments(){const panel=document.getElementById('paymentsPanel');panel.hidden=!panel.hidden;if(!panel.hidden){panel.scrollIntoView({behavior:'smooth'});await loadPayments();}}
     async function loadPayments(){
       if(paymentBusy)return;paymentBusy=true;fin('paymentsMessage').textContent='Loading payment details…';
-      try{paymentData=await financeFetch('/api/invoice-payments');renderPayments();fin('paymentsMessage').textContent=paymentData.ready?'Showing active LRs within your access. Amounts are based on recorded invoice and credit details.':'No payment details recorded yet. An admin can select Update to start tracking a submitted invoice.';}
+      try{paymentData=await financeFetch('/api/invoice-payments');applyPaymentVisibility(paymentData.rows);renderRecords();renderPayments();fin('paymentsMessage').textContent=paymentData.ready?'Showing active LRs within your access. Amounts are based on recorded invoice and credit details.':'No payment details recorded yet. An admin can select Update to start tracking a submitted invoice.';}
       catch(error){paymentData=null;fin('paymentsBody').replaceChildren();fin('paymentsCards').replaceChildren();fin('paymentsMessage').textContent=error.message;}
       finally{paymentBusy=false;}
     }
@@ -1738,6 +1743,14 @@
           newButton.title = canCreateLR ? "Create a new LR" : "No valid LR range assigned. Contact your admin.";
           newButton.classList.toggle("opacity-50", !canCreateLR);
         }
+        try {
+          const paymentsResponse=await fetch('/api/invoice-payments',{cache:'no-store'});
+          if(!paymentsResponse.ok)throw new Error('Payment status unavailable');
+          const payments=await paymentsResponse.json();applyPaymentVisibility(payments.rows);
+          document.getElementById('ledgerPaymentNotice').textContent='Submitted invoices are shown in Invoice payments.';
+        } catch(error) {
+          document.getElementById('ledgerPaymentNotice').textContent='Payment status could not be refreshed; submission filtering may be incomplete. Refresh to retry.';
+        }
         recordsLoaded = true;
         newEntryDefaults();
         updateKPIs(allRecords);
@@ -1759,10 +1772,12 @@
       const tbody = document.getElementById("recordsBody");
       const canEdit = ["admin", "editor"].includes(USER_ROLE);
       const colSpan = canEdit ? 17 : 16;
-      const records = sortLedgerRecords(filterRecords(allRecords));
-      renderDashboard(records);
+      const dashboardRecords=filterRecords(allRecords);
+      const records = sortLedgerRecords(liveLedgerRecords(dashboardRecords));
+      renderDashboard(sortLedgerRecords(dashboardRecords));
       renderFilterToolbar();
-      document.getElementById("filterSummary").textContent = `Showing ${records.length} of ${allRecords.length} records`;
+      const liveCount=liveLedgerRecords(allRecords).length;
+      document.getElementById("filterSummary").textContent = `Showing ${records.length} of ${liveCount} records`;
       if (!records.length) {
         if (activeEditRow !== null) closeEntryForm();
         tbody.innerHTML = `<tr><td colspan="${colSpan}" class="px-4 py-8 text-center text-slate-400">${allRecords.length ? "No records match your filters." : "No LR records found."}</td></tr>`;
