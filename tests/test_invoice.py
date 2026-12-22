@@ -34,6 +34,8 @@ class InvoiceTest(unittest.TestCase):
                 self.assertNotIn(other,text)
                 self.assertIn('7,560.00',text)
                 self.assertIn('49,560.00',text)
+                for detail in ('BANK DETAILS FOR PAYMENT','BLR ENTERPRISES','Kotak Mahindra Bank','9008064643','KKBK0009807','Current Account','Sands Gateway, Sarjapura Main Road'):
+                    self.assertIn(detail,text)
                 self.assertAlmostEqual(pdf[0].rect.width,595.28,places=1)
                 self.assertTrue(pdf[0].get_images())
         with self.assertRaises(ValueError):build_invoice(record,'other','2026-12-09')

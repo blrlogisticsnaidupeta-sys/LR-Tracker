@@ -11,6 +11,15 @@ from reportlab.platypus import Paragraph, Table, TableStyle
 from reportlab.pdfgen import canvas
 
 LETTERHEAD = Path(__file__).resolve().parent.parent / 'assets' / 'blr-letterhead.pdf'
+# Payment details transcribed from BLR Enterprises' cancelled cheque.
+BANK_DETAILS = {
+    'account_name': 'BLR ENTERPRISES',
+    'bank': 'Kotak Mahindra Bank',
+    'account_number': '9008064643',
+    'ifsc': 'KKBK0009807',
+    'account_type': 'Current Account',
+    'branch': 'Sands Gateway, Sarjapura Main Road, Bangalore - 562125',
+}
 
 
 def invoice_amounts(value, others_value=""):
@@ -54,14 +63,14 @@ def build_invoice(record, bill_to, invoice_date):
     small = ParagraphStyle('small', parent=style, fontSize=9, leading=12)
     def text(value, sty=style):
         return Paragraph(escape(str(value or '-')), sty)
-    def table(rows, top, widths, header=False):
+    def table(rows, top, widths, header=False, bottom_limit=560):
         item = Table(rows, colWidths=widths, hAlign='LEFT')
         rules = [('VALIGN',(0,0),(-1,-1),'TOP'), ('LEFTPADDING',(0,0),(-1,-1),10), ('RIGHTPADDING',(0,0),(-1,-1),10), ('TOPPADDING',(0,0),(-1,-1),8), ('BOTTOMPADDING',(0,0),(-1,-1),8), ('BACKGROUND',(0,0),(-1,-1),colors.white), ('LINEBELOW',(0,0),(-1,-1),.4,colors.HexColor('#e2e8f0'))]
         if header:
             rules += [('BACKGROUND',(0,0),(-1,0),colors.HexColor('#eef2f7'))]
         item.setStyle(TableStyle(rules))
         _, h = item.wrap(width-64, height)
-        if top + h > 560:
+        if top + h > bottom_limit:
             raise ValueError('Invoice details are too long for the letterhead. Shorten the party or shipment details.')
         item.drawOn(pdf,32,height-top-h)
         return top+h
@@ -74,8 +83,14 @@ def build_invoice(record, bill_to, invoice_date):
     top=table([[text('DESCRIPTION',small),text('AMOUNT (INR)',small)], [text('Freight charges'),text(f'{freight:,.2f}')], [text('Others'),text(f'{others:,.2f}')], [text('TAXABLE AMOUNT'),text(f'{taxable:,.2f}')], [text('GST @ 18%'),text(f'{gst:,.2f}')], [text('TOTAL PAYABLE'),text(f'{total:,.2f}')]],top+16,[370,width-434],True)
     pdf.setFillColor(muted);pdf.setFont('Helvetica',8)
     pdf.drawString(42,height-top-20,'Currency: INR | Total = (Freight + Others) + GST at 18%.')
+    top=table([
+        [text('BANK DETAILS FOR PAYMENT',small),text(BANK_DETAILS['bank'],small)],
+        [text('Account name: '+BANK_DETAILS['account_name'],small),text('Account number: '+BANK_DETAILS['account_number'],small)],
+        [text('IFSC: '+BANK_DETAILS['ifsc'],small),text('Account type: '+BANK_DETAILS['account_type'],small)],
+        [text('Branch',small),text(BANK_DETAILS['branch'],small)],
+    ],top+32,[270,width-334],True,bottom_limit=710)
     pdf.setFillColor(navy);pdf.setFont('Helvetica-Bold',9)
-    pdf.drawRightString(width-42,height-top-50,'For BLR Enterprises')
+    pdf.drawRightString(width-42,height-top-24,'For BLR Enterprises')
     pdf.save()
     overlay = fitz.open(stream=stream.getvalue(),filetype='pdf')
     background[0].show_pdf_page(background[0].rect,overlay,0)
