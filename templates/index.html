@@ -185,6 +185,7 @@
         <button type="button" onclick="toggleExpenses()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg">Expenses</button>
         {% endif %}
         <button type="button" onclick="toggleReports()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg">Reports</button>
+        <button type="button" onclick="togglePayments()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg">Invoice payments</button>
         {% if role in ['admin', 'editor'] %}
         <button id="newLRButton" onclick="openNewLR()"
           class="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-lg transition">
@@ -344,6 +345,30 @@
     {% endif %}
 
     <!-- Alert Banner -->
+    <section id="paymentsPanel" hidden class="mb-8 bg-white rounded-2xl border border-slate-200 shadow-sm p-5" aria-labelledby="paymentsTitle">
+      <div class="flex flex-wrap justify-between gap-3"><div><p class="text-xs font-bold text-amber-600 uppercase">Collections</p><h2 id="paymentsTitle" class="text-lg font-bold">Invoice Payment Tracker</h2><p class="text-xs text-slate-500">Track submitted invoices and verified credits. Only admins can update payment details.</p></div><div class="flex gap-2"><button type="button" onclick="loadPayments()" class="text-sm border rounded-lg px-3">Refresh</button><button type="button" onclick="togglePayments()" class="text-sm border rounded-lg px-3">Close</button></div></div>
+      <p id="paymentsMessage" role="status" class="text-sm py-3"></p>
+      <div id="paymentsCards" class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4"></div>
+      <div class="flex flex-wrap gap-3 mb-4"><input id="paymentsSearch" aria-label="Search invoice LR number" placeholder="Search LR number" class="border rounded-lg p-2 text-sm"><select id="paymentsStatus" aria-label="Payment status filter" class="border rounded-lg p-2 text-sm"><option value="">All statuses</option><option>Not submitted</option><option>Submitted</option><option>Awaiting credit</option><option>Partially paid</option><option>Cleared</option><option>Overdue</option></select></div>
+      <div class="overflow-auto max-h-[500px]"><table class="min-w-full text-xs text-left"><thead id="paymentsHead" class="bg-slate-100 sticky top-0"></thead><tbody id="paymentsBody" class="divide-y"></tbody></table></div>
+      {% if role == 'admin' %}
+      <style>#paymentForm[hidden] { display: none !important; }</style>
+      <form id="paymentForm" hidden class="mt-5 bg-slate-50 border rounded-xl p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        <h3 id="paymentEditTitle" class="col-span-full font-bold">Update invoice payment</h3>
+        <div><label for="paymentStage" class="text-xs block mb-1">Submission status</label><select id="paymentStage" name="stage" class="border rounded-lg w-full p-2"><option>Not submitted</option><option>Submitted</option><option>Awaiting credit</option></select></div>
+        <div><label for="paymentSubmitted" class="text-xs block mb-1">Submission date</label><input id="paymentSubmitted" name="submitted_date" type="date" class="border rounded-lg w-full p-2"></div>
+        <div><label for="paymentDue" class="text-xs block mb-1">Payment due date</label><input id="paymentDue" name="due_date" type="date" class="border rounded-lg w-full p-2"></div>
+        <div><label for="paymentTotal" class="text-xs block mb-1">Actual invoice total including GST (₹)</label><input id="paymentTotal" name="invoice_total" type="number" min="0.01" step="0.01" required class="border rounded-lg w-full p-2"></div>
+        <div><label for="paymentReceived" class="text-xs block mb-1">Total received to date (₹)</label><input id="paymentReceived" name="received_total" type="number" min="0" step="0.01" required class="border rounded-lg w-full p-2"></div>
+        <div><label for="paymentCredit" class="text-xs block mb-1">Latest bank credit date</label><input id="paymentCredit" name="credit_date" type="date" class="border rounded-lg w-full p-2"></div>
+        <div><label for="paymentReference" class="text-xs block mb-1">Latest bank UTR / reference</label><input id="paymentReference" name="reference" maxlength="100" class="border rounded-lg w-full p-2"></div>
+        <div class="sm:col-span-2"><label for="paymentRemarks" class="text-xs block mb-1">Remarks / correction reason</label><input id="paymentRemarks" name="remarks" maxlength="240" class="border rounded-lg w-full p-2"></div>
+        <p class="col-span-full text-xs text-slate-600">The suggested invoice total is (Freight + Others) + 18% GST. Confirm it against the submitted invoice. Enter the cumulative received total, not just the latest credit. Previous updates remain in the tracker sheet. This tracker does not change the Finance desk or LR balances.</p>
+        <p id="paymentError" role="alert" class="col-span-full text-sm text-red-700"></p>
+        <div class="flex gap-3 col-span-full"><button id="paymentSave" class="bg-amber-600 text-white rounded-lg px-4 py-2 text-sm">Save payment details</button><button type="button" onclick="document.getElementById('paymentForm').hidden=true" class="border rounded-lg px-4 text-sm">Cancel</button></div>
+      </form>
+      {% endif %}
+    </section>
     <div id="alertBox" class="hidden mb-6 p-4 rounded-xl text-sm font-medium"></div>
 
     {% if role == 'admin' %}
@@ -1379,6 +1404,41 @@
         return "—";
       }
     }
+
+    let paymentData=null, paymentEditing=null, paymentUpdateId=null, paymentBusy=false;
+    async function togglePayments(){const panel=document.getElementById('paymentsPanel');panel.hidden=!panel.hidden;if(!panel.hidden){panel.scrollIntoView({behavior:'smooth'});await loadPayments();}}
+    async function loadPayments(){
+      if(paymentBusy)return;paymentBusy=true;fin('paymentsMessage').textContent='Loading payment details…';
+      try{paymentData=await financeFetch('/api/invoice-payments');renderPayments();fin('paymentsMessage').textContent=paymentData.ready?'Showing active LRs within your access. Amounts are based on recorded invoice and credit details.':'No payment details recorded yet. An admin can select Update to start tracking a submitted invoice.';}
+      catch(error){paymentData=null;fin('paymentsBody').replaceChildren();fin('paymentsCards').replaceChildren();fin('paymentsMessage').textContent=error.message;}
+      finally{paymentBusy=false;}
+    }
+    function renderPayments(){
+      if(!paymentData)return;
+      const query=fin('paymentsSearch').value.trim().toLowerCase(),status=fin('paymentsStatus').value;
+      const selected=paymentData.rows.filter(r=>r.lr_number.toLowerCase().includes(query)&&(!status||(status==='Overdue'?r.overdue:r.status===status)));
+      const cards=[['Submitted / awaiting clearance',selected.filter(r=>r.submitted_date&&r.status!=='Cleared').length],['Pending credit',moneyINR(selected.reduce((n,r)=>n+Number(r.outstanding||0),0))],['Overdue invoices',selected.filter(r=>r.overdue).length],['Cleared invoices',selected.filter(r=>r.status==='Cleared').length]];
+      fin('paymentsCards').replaceChildren(...cards.map(([label,value])=>{const card=document.createElement('div');card.className='border rounded-xl p-3';const p=document.createElement('p');p.className='text-xs text-slate-500';p.textContent=label;const strong=document.createElement('strong');strong.className='block text-xl mt-1';strong.textContent=value;card.append(p,strong);return card;}));
+      const columns=['LR number','Customer','Vehicle','Payment status','Submitted','Due','Invoice total','Received total','Outstanding','Latest credit'];
+      if(paymentData.can_update)columns.push('Latest UTR / reference','Remarks');
+      financeTable('paymentsHead','paymentsBody',columns,selected.map(r=>{const cells=[r.lr_number,r.customer,r.vehicle,r.status+(r.overdue?' · Overdue':''),r.submitted_date||'—',r.due_date||'—',moneyINR(r.invoice_total),moneyINR(r.received_total||0),moneyINR(r.outstanding),r.credit_date||'—'];if(paymentData.can_update)cells.push(r.reference||'—',r.remarks||'—');return cells;}),paymentData.can_update?i=>{const b=document.createElement('button');b.type='button';b.className='px-3 py-1 rounded bg-amber-100 text-amber-900';b.textContent='Update';b.onclick=()=>editPayment(selected[i]);return b;}:null);
+    }
+    function editPayment(row){
+      paymentEditing=row;paymentUpdateId=null;const form=fin('paymentForm');form.reset();
+      for(const field of form.elements){if(!field.name)continue;field.value=row[field.name]??(field.name==='invoice_total'?row.suggested_total:field.name==='received_total'?'0':'')??'';}
+      fin('paymentStage').value=row.stage;fin('paymentError').textContent='';fin('paymentEditTitle').textContent='Update '+row.lr_number;form.hidden=false;form.scrollIntoView({behavior:'smooth',block:'center'});
+    }
+    document.getElementById('paymentsSearch').addEventListener('input',renderPayments);
+    document.getElementById('paymentsStatus').addEventListener('change',renderPayments);
+    document.getElementById('paymentForm')?.addEventListener('submit',async event=>{
+      event.preventDefault();if(!paymentEditing)return;
+      const payload=Object.fromEntries(new FormData(event.target));payload.lr_number=paymentEditing.lr_number;payload.version=paymentEditing.version;
+      if(!paymentUpdateId)paymentUpdateId=crypto.randomUUID();payload.update_id=paymentUpdateId;
+      fin('paymentSave').disabled=true;fin('paymentError').textContent='';
+      try{await financeFetch('/api/invoice-payments','POST',payload);event.target.hidden=true;paymentEditing=null;paymentUpdateId=null;await loadPayments();}
+      catch(error){fin('paymentError').textContent=error.message;}
+      finally{fin('paymentSave').disabled=false;}
+    });
 
     let financeData = null, financeBusy = false, financeEventId = null;
     const moneyINR = value => value === null || value === undefined || value === "" ? "Unknown" : new Intl.NumberFormat("en-IN", {style:"currency",currency:"INR",maximumFractionDigits:2}).format(Number(value));

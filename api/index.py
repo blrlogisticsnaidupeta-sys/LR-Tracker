@@ -15,6 +15,7 @@ from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from vercel import blob
 from api.invoice import build_invoice
+from api.payment_routes import router as payment_router
 from api.export import export_csv
 from api.reports import build_reports, report_csv
 from api.finance import (SHEET as FINANCE_SHEET, HEADERS as FINANCE_HEADERS, parse_events,
@@ -1077,3 +1078,7 @@ async def upload_lr_image(
         return {"status": "success", "url": uploaded.url, "pathname": uploaded.pathname}
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Vercel Blob upload failed: {e}")
+
+
+app.include_router(payment_router(lambda request: get_current_user(request), list_lrs,
+                                  lambda: get_sheets_service(), entry_today))
