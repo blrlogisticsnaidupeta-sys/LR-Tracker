@@ -35,12 +35,7 @@ def router(current_user,list_lrs,sheets,today):
         return sheets(),sid
 
     def read(service,sid):
-        properties=service.spreadsheets().get(spreadsheetId=sid,fields='sheets(properties(sheetId,title))').execute()
-        exists=any(s['properties']['title']==payments.SHEET for s in properties.get('sheets',[]))
-        if not exists:return None
-        values=service.spreadsheets().values().get(spreadsheetId=sid,range=f"'{payments.SHEET}'!A1:F",valueRenderOption='UNFORMATTED_VALUE').execute().get('values',[])
-        if not values:raise ValueError('Payment tracker headers are missing. Review the tracker sheet.')
-        return payments.parse(values)
+        return payments.read_sheet(service,sid)
 
     @routes.get('/api/invoice-payments')
     async def get_payments(request:Request):

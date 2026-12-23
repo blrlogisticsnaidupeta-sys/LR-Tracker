@@ -16,6 +16,7 @@ from googleapiclient.discovery import build
 from vercel import blob
 from api.invoice import build_invoice
 from api.payment_routes import router as payment_router
+from api import payments as invoice_payments
 from api.export import export_csv
 from api.reports import build_reports, report_csv
 from api.finance import (SHEET as FINANCE_SHEET, HEADERS as FINANCE_HEADERS, parse_events,
@@ -494,7 +495,7 @@ def validate_new_lr(user, rows, supplied):
 
 
 @app.get("/api/lrs")
-async def list_lrs(request: Request):
+async def list_lrs(request: Request, include_payments: bool = False):
     user = get_current_user(request)
     if not user:
         raise HTTPException(status_code=401, detail="Authentication required.")
@@ -563,13 +564,21 @@ async def list_lrs(request: Request):
                 "active_flag": str(padded[33]).strip().upper(),
             })
         records = [record for record in records if user_can_access_lr(user, record["lr_number"])]
-        return {
+        response = {
             "records": records,
             "role": user["role"],
             "next_lr_number": next_lr_for_user(user, rows),
             "can_create": user["role"] in {"admin", "editor"} and (user["role"] == "admin" or next_assigned_lr(user, [], entry_today()[:4]) is not None),
             "lr_access": {"from": user.get("lr_from", ""), "to": user.get("lr_to", ""), "unrestricted": user["role"] == "admin"},
         }
+        if include_payments:
+            try:
+                saved=invoice_payments.read_sheet(service,spreadsheet_id)
+                response['payments']=dict(ready=saved is not None,can_update=user['role']=='admin',
+                    rows=invoice_payments.rows(records,saved or {},entry_today(),user['role']=='admin'))
+            except Exception:
+                response['payments_error']='Payment status could not be refreshed; submission filtering may be incomplete. Refresh to retry.'
+        return response
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 

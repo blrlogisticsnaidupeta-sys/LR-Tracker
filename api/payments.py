@@ -8,6 +8,14 @@ SHEET = 'Invoice Payment Tracker'
 HEADERS = ['Update ID', 'LR Number', 'Version', 'Details JSON', 'Updated By', 'Updated At UTC']
 
 
+def read_sheet(service,sid):
+    properties=service.spreadsheets().get(spreadsheetId=sid,fields='sheets(properties(title))').execute()
+    if not any(s['properties']['title']==SHEET for s in properties.get('sheets',[])):return None
+    values=service.spreadsheets().values().get(spreadsheetId=sid,range=f"'{SHEET}'!A1:F",valueRenderOption='UNFORMATTED_VALUE').execute().get('values',[])
+    if not values:raise ValueError('Payment tracker headers are missing. Review the tracker sheet.')
+    return parse(values)
+
+
 def parse(values):
     if not values:return {}
     if values[0] != HEADERS:raise ValueError('Invoice Payment Tracker headers do not match. No payment status has been assumed.')

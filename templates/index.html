@@ -1469,6 +1469,7 @@
       if(name==='finance')await loadFinance();
     }
     function labelMobileTables(){
+      if(!window.matchMedia('(max-width:639px)').matches)return;
       document.querySelectorAll('main table').forEach(table=>{
         const headers=Array.from(table.querySelectorAll('thead th')).map(h=>h.textContent.trim());
         if(!headers.length)return;
@@ -1477,7 +1478,10 @@
       });
     }
     if(typeof MutationObserver!=='undefined'){
-      const mobileTableObserver=new MutationObserver(labelMobileTables);
+      let mobileLabelsPending=false;
+      const scheduleMobileLabels=()=>{if(mobileLabelsPending)return;mobileLabelsPending=true;requestAnimationFrame(()=>{mobileLabelsPending=false;labelMobileTables();});};
+      const mobileTableObserver=new MutationObserver(scheduleMobileLabels);
+      window.matchMedia('(max-width:639px)').addEventListener('change',scheduleMobileLabels);
       mobileTableObserver.observe(document.querySelector('main'),{childList:true,subtree:true});
       labelMobileTables();
       openModule('ledger');
@@ -1800,7 +1804,7 @@
       refreshButton.disabled = true;
       refreshButton.setAttribute("aria-busy", "true");
       try {
-        const res = await fetch("/api/lrs", {cache: "no-store"});
+        const res = await fetch("/api/lrs?include_payments=true", {cache: "no-store"});
         if (res.status === 401) {
           window.location.reload();
           return;
@@ -1819,13 +1823,11 @@
           newButton.title = canCreateLR ? "Create a new LR" : "No valid LR range assigned. Contact your admin.";
           newButton.classList.toggle("opacity-50", !canCreateLR);
         }
-        try {
-          const paymentsResponse=await fetch('/api/invoice-payments',{cache:'no-store'});
-          if(!paymentsResponse.ok)throw new Error('Payment status unavailable');
-          const payments=await paymentsResponse.json();applyPaymentVisibility(payments.rows);
+        if(data.payments){
+          paymentData=data.payments;applyPaymentVisibility(paymentData.rows);
           document.getElementById('ledgerPaymentNotice').textContent='Submitted invoices are shown in Invoice payments.';
-        } catch(error) {
-          document.getElementById('ledgerPaymentNotice').textContent='Payment status could not be refreshed; submission filtering may be incomplete. Refresh to retry.';
+        } else if(data.payments_error){
+          document.getElementById('ledgerPaymentNotice').textContent=data.payments_error;
         }
         recordsLoaded = true;
         newEntryDefaults();

@@ -60,6 +60,28 @@ class RangeAPITest(unittest.TestCase):
             self.assertEqual(len(result['records']),count)
         self.user.pop('lr_from');self.assertEqual(self.call('list_lrs',None)['records'],[])
 
+    def test_combined_initial_load_reads_lr_once_and_scopes_payments(self):
+        from api import payments
+        from unittest.mock import patch
+        self.scope['invoice_payments']=payments
+        self.rows=[self.row,['BLR-2026-2000']+['']*32+['A']]
+        details=payments.validate(dict(stage='Submitted',submitted_date='2026-01-01',invoice_total='118',received_total='0'),'2026-12-31')
+        saved={lr:dict(details,reference='private-ref') for lr in ('BLR-2026-1010','BLR-2026-2000')}
+        original=self.service.get;calls=[]
+        def tracked(**kwargs):calls.append(kwargs);return original(**kwargs)
+        self.service.get=tracked
+        with patch.object(payments,'read_sheet',return_value=saved) as read:
+            for role,count in [('admin',2),('editor',1),('visitor',1)]:
+                self.user['role']=role;calls.clear()
+                result=self.call('list_lrs',None,include_payments=True)
+                self.assertEqual(len(calls),1)
+                self.assertEqual(len(result['payments']['rows']),count)
+                if role!='admin':self.assertNotIn('reference',result['payments']['rows'][0])
+            self.assertEqual(read.call_count,3)
+        with patch.object(payments,'read_sheet',side_effect=ValueError('bad header')):
+            result=self.call('list_lrs',None,include_payments=True)
+            self.assertEqual(len(result['records']),1);self.assertIn('payments_error',result)
+
     def test_editor_range_replaces_creator_restriction(self):
         self.call('upsert_lr',self.record,None)
         self.assertIsNotNone(self.saved)

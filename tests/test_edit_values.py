@@ -23,9 +23,11 @@ const elements=new Map();
 global.document={getElementById(id){if(!elements.has(id))elements.set(id,new Element());return elements.get(id)},createElement(){return new Element()},querySelectorAll(){return []}};
 global.Option=function(text,value){this.text=text;this.value=value;};
 global.fetch=async()=>({ok:true,status:200,json:async()=>({next_lr_number:'BLR-2026-1015',records:[{lr_number:'BLR-2026-1014',lr_date:'2026-12-03',current_status:'In Transit',booking_amount:'42000',balance_amount:'4000'}]})});
+const requested=[];const fakeFetch=global.fetch;global.fetch=async(...args)=>{requested.push(args[0]);return fakeFetch(...args)};
 """
         checks = r"""
 setImmediate(()=>{
+assert.deepEqual(requested,['/api/lrs?include_payments=true']);
 assert.equal(document.getElementById('filterSummary').textContent,'Showing 1 of 1 records');
 assert.match(document.getElementById('recordsBody').innerHTML,/BLR-2026-1014/);
 assert.match(document.getElementById('analysisBooking').textContent,/42,000/);
