@@ -21,6 +21,47 @@
       }
     };
   </script>
+  <style>
+    [hidden] { display: none !important; }
+    html { scroll-padding-top: 130px; }
+    body, main, section, form { min-width: 0; }
+    .module-nav { display:flex; gap:6px; overflow-x:auto; padding:12px max(16px,calc((100vw - 1232px)/2)); background:white; border-bottom:1px solid #e2e8f0; scrollbar-width:thin; }
+    .module-nav button { flex-shrink:0; min-height:44px; padding:10px 16px; border-radius:10px; color:#475569; font-size:14px; font-weight:600; }
+    .module-nav button[aria-current="page"] { background:#0f172a; color:white; }
+    .module-nav button:focus-visible { outline:2px solid #d97706; outline-offset:2px; }
+    @media(max-width:639px) {
+      header > div { height:auto !important; flex-wrap:wrap; gap:12px !important; padding:12px 16px !important; }
+      header > div > div:last-child { width:100%; justify-content:flex-end; }
+      header > div > div { min-width:0; }
+      header { position:relative !important; }
+      main { padding:20px 12px !important; overflow-wrap:anywhere; }
+      button, select, input:not([type="hidden"]) { min-height:44px; }
+      input, select, textarea { max-width:100%; font-size:16px !important; }
+      input[type="file"] { width:100%; font-size:12px !important; }
+      form input, form select, form textarea { width:100%; min-width:0; }
+      form .grid, #paymentForm { grid-template-columns:minmax(0,1fr) !important; }
+      #paymentForm > * { grid-column:1 !important; }
+      #userAdminPanel, #lrForm, #paymentsPanel { padding:16px !important; }
+      #ledgerModule > div:first-child > div:last-child { flex-wrap:wrap; width:100%; }
+      #analysisScope, #reportsNote { line-height:1.6; }
+      #reportsPanel .min-w-\[220px\] { min-width:0; width:100%; flex-basis:100%; }
+      #reportMonth, #paymentsSearch, #paymentsStatus, #expenseFilter, #financeFilter { width:100%; }
+      #analysisMonth { max-width:100%; }
+      #invoiceDialog { width:calc(100% - 24px); padding:20px; max-height:90dvh; overflow:auto; }
+      .mobile-cards, .mobile-cards tbody, .mobile-cards tr, .mobile-cards td { display:block; width:100%; min-width:0; }
+      .mobile-cards thead { display:none; }
+      .mobile-cards tr { padding:12px; border-bottom:8px solid #f1f5f9; }
+      .mobile-cards td { box-sizing:border-box; padding:8px 0 !important; white-space:normal !important; overflow-wrap:anywhere; }
+      .mobile-cards td[data-label] { display:grid; grid-template-columns:minmax(90px,38%) minmax(0,1fr); gap:12px; align-items:start; }
+      .mobile-cards td[data-label]::before { content:attr(data-label); color:#64748b; font-size:11px; font-weight:600; }
+      .mobile-cards th[scope="rowgroup"] { display:block; padding:10px !important; }
+      .mobile-cards #inlineEditor { padding:0; }
+      .mobile-cards #inlineEditor > td { display:block; }
+      .mobile-cards td:empty { display:none; }
+      #dashboardModule .text-xl, #dashboardModule .text-2xl { font-size:clamp(16px,4.8vw,24px); }
+      footer > div { flex-wrap:wrap; gap:8px; }
+    }
+  </style>
 </head>
 <body class="bg-slate-100 text-slate-800 min-h-screen flex flex-col">
 
@@ -180,22 +221,10 @@
 
       <div class="flex flex-wrap justify-end items-center gap-2.5">
         <span class="hidden sm:inline text-xs text-slate-300" aria-label="Signed in user">{{ username }}</span>
-        {% if role == 'admin' and finance_enabled %}
-        <button type="button" onclick="toggleFinance()" class="px-3 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-lg">Finance desk</button>
-        <button type="button" onclick="toggleExpenses()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg">Expenses</button>
-        {% endif %}
-        <button type="button" onclick="toggleReports()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg">Reports</button>
-        <button type="button" onclick="togglePayments()" class="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg">Invoice payments</button>
         {% if role in ['admin', 'editor'] %}
         <button id="newLRButton" onclick="openNewLR()"
           class="px-3.5 py-1.5 bg-amber-500 hover:bg-amber-400 text-slate-950 text-xs font-bold rounded-lg transition">
           + New LR
-        </button>
-        {% endif %}
-        {% if role == 'admin' %}
-        <button type="button" onclick="toggleUserPanel()"
-          class="px-3.5 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-medium rounded-lg transition">
-          Users
         </button>
         {% endif %}
         <button onclick="logout()"
@@ -206,9 +235,21 @@
     </div>
   </header>
 
+
+  <nav id="moduleNav" aria-label="App modules" class="module-nav">
+    {% if role != 'editor' %}<button type="button" data-module="dashboard" onclick="openModule('dashboard')">Dashboard</button>{% endif %}
+    <button type="button" data-module="ledger" onclick="openModule('ledger')" aria-current="page">LR Ledger</button>
+    <button type="button" data-module="payments" onclick="openModule('payments')">Invoice Payments</button>
+    {% if role == 'admin' %}<button type="button" data-module="expenses" onclick="openModule('expenses')">Expenses</button>{% endif %}
+    <button type="button" data-module="reports" onclick="openModule('reports')">Reports</button>
+    {% if role == 'admin' %}<button type="button" data-module="users" onclick="openModule('users')">Users</button>{% endif %}
+    {% if role == 'admin' and finance_enabled %}<button type="button" data-module="finance" onclick="openModule('finance')">Finance Desk</button>{% endif %}
+  </nav>
+
   <!-- MAIN CONTENT -->
   <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 flex-1">
 
+    <div id="dashboardModule" hidden>
     <!-- Quick KPI Strip -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6 {% if role == 'editor' %}hidden{% endif %}">
       <div class="bg-white rounded-xl border border-slate-200/90 p-4 shadow-sm">
@@ -277,10 +318,11 @@
       </div>
     </section>
 
+    </div>
     <section id="reportsPanel" hidden class="mb-8 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden" aria-labelledby="reportsTitle">
       <div class="px-5 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div><p class="text-xs font-bold uppercase tracking-wider text-amber-600">Reporting desk</p><h2 id="reportsTitle" class="text-lg font-bold text-slate-900">Business reports</h2><p id="reportsScope" class="text-xs text-slate-500 mt-1">Loading reports...</p></div>
-        <button type="button" onclick="toggleReports()" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Close</button>
+        <button type="button" onclick="openModule('ledger')" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Close</button>
       </div>
       <div class="p-5 flex flex-wrap items-end gap-3 bg-slate-50/70 border-b border-slate-200">
         <div class="flex-1 min-w-[220px]"><label for="reportChoice" class="block text-xs font-semibold text-slate-600 mb-1">Report</label><select id="reportChoice" class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm bg-white"></select></div>
@@ -296,7 +338,7 @@
     <section id="expensesPanel" hidden class="mb-8 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden" aria-labelledby="expensesTitle">
       <div class="px-5 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div><p class="text-xs text-amber-600 font-bold uppercase tracking-wider">Admin • expenditure register</p><h2 id="expensesTitle" class="text-lg font-bold">Expenses</h2><p class="text-xs text-slate-500 mt-1">Add and update the existing Expenses sheet. Expenses are separate from transporter payments and gross profit.</p></div>
-        <div class="flex gap-2"><button type="button" onclick="loadExpenses()" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Refresh</button><button type="button" onclick="toggleExpenses()" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Close</button></div>
+        <div class="flex gap-2"><button type="button" onclick="loadExpenses()" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Refresh</button><button type="button" onclick="openModule('ledger')" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Close</button></div>
       </div>
       <p id="expensesNotice" role="status" class="px-5 py-3 text-sm"></p>
       <div id="expensesContent" hidden class="space-y-5 pb-5">
@@ -313,7 +355,7 @@
     <section id="financePanel" hidden class="mb-8 rounded-2xl border border-slate-200 bg-white shadow-sm overflow-hidden" aria-labelledby="financeTitle">
       <div class="px-5 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
         <div><p class="text-xs font-bold uppercase tracking-wider text-amber-600">Admin • reconciliation</p><h2 id="financeTitle" class="text-lg font-bold text-slate-900">LR finance desk</h2><p class="text-xs text-slate-500 mt-1">Record verified financial events, not bank transfers. Existing LR entries stay unchanged.</p></div>
-        <div class="flex gap-2"><button type="button" onclick="loadFinance()" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Refresh</button><button type="button" onclick="toggleFinance()" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Close</button></div>
+        <div class="flex gap-2"><button type="button" onclick="loadFinance()" class="px-3 py-1.5 rounded-lg border text-xs font-semibold">Refresh</button><button type="button" onclick="openModule('ledger')" class="px-3 py-1.5 rounded-lg bg-slate-100 text-xs font-semibold">Close</button></div>
       </div>
       <p id="financeNotice" role="status" class="px-5 py-3 text-sm text-slate-700"></p>
       <div id="financeSetup" hidden class="px-5 pb-5"><p class="text-sm">Set up a separate, append-only finance-event tab. This does not overwrite the LR or Expenses sheets.</p><button type="button" id="financeSetupBtn" onclick="initializeFinance()" class="mt-2 px-4 py-2 rounded-lg bg-slate-900 text-white text-sm font-semibold">Initialize finance tab</button></div>
@@ -345,8 +387,11 @@
     {% endif %}
 
     <!-- Alert Banner -->
+    {% if role == 'admin' and not finance_enabled %}
+    <section id="expensesUnavailable" hidden class="bg-white border rounded-2xl p-5 mb-8"><h2 class="font-bold text-lg">Expenses</h2><p class="text-sm text-slate-500 mt-2">Expense entry is not enabled for this deployment. Expense reports are available in Reports.</p><button type="button" onclick="openModule('reports')" class="mt-4 border rounded-lg px-4 py-2">Open reports</button></section>
+    {% endif %}
     <section id="paymentsPanel" hidden class="mb-8 bg-white rounded-2xl border border-slate-200 shadow-sm p-5" aria-labelledby="paymentsTitle">
-      <div class="flex flex-wrap justify-between gap-3"><div><p class="text-xs font-bold text-amber-600 uppercase">Collections</p><h2 id="paymentsTitle" class="text-lg font-bold">Invoice Payment Tracker</h2><p class="text-xs text-slate-500">Track submitted invoices and verified credits. Only admins can update payment details.</p></div><div class="flex gap-2"><button type="button" onclick="loadPayments()" class="text-sm border rounded-lg px-3">Refresh</button><button type="button" onclick="togglePayments()" class="text-sm border rounded-lg px-3">Close</button></div></div>
+      <div class="flex flex-wrap justify-between gap-3"><div><p class="text-xs font-bold text-amber-600 uppercase">Collections</p><h2 id="paymentsTitle" class="text-lg font-bold">Invoice Payment Tracker</h2><p class="text-xs text-slate-500">Track submitted invoices and verified credits. Only admins can update payment details.</p></div><div class="flex gap-2"><button type="button" onclick="loadPayments()" class="text-sm border rounded-lg px-3">Refresh</button><button type="button" onclick="openModule('ledger')" class="text-sm border rounded-lg px-3">Close</button></div></div>
       <p id="paymentsMessage" role="status" class="text-sm py-3"></p>
       <div id="paymentsCards" class="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-4"></div>
       <div class="flex flex-wrap gap-3 mb-4"><input id="paymentsSearch" aria-label="Search invoice LR number" placeholder="Search LR number" class="border rounded-lg p-2 text-sm"><select id="paymentsStatus" aria-label="Payment status filter" class="border rounded-lg p-2 text-sm"><option value="">All statuses</option><option>Not submitted</option><option>Submitted</option><option>Awaiting credit</option><option>Partially paid</option><option>Cleared</option><option>Overdue</option></select></div>
@@ -378,7 +423,7 @@
           <h2 class="text-base font-bold text-slate-900">User Access</h2>
           <p class="text-xs text-slate-500 mt-1">Create accounts, change roles, reset passwords, or deactivate access.</p>
         </div>
-        <button type="button" onclick="toggleUserPanel()" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Close</button>
+        <button type="button" onclick="openModule('ledger')" class="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold">Close</button>
       </div>
       <div id="userAlert" class="hidden mb-4 rounded-lg p-3 text-sm"></div>
       <form id="createUserForm" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mb-6">
@@ -603,7 +648,7 @@
     {% endif %}
 
     <!-- LIVE SHEET DATA TABLE -->
-    <div class="bg-white shadow-sm border border-slate-200/90 rounded-2xl overflow-hidden mb-8">
+    <div id="ledgerModule" class="bg-white shadow-sm border border-slate-200/90 rounded-2xl overflow-hidden mb-8">
       <div class="px-5 sm:px-6 py-5 border-b border-slate-200 flex flex-wrap items-center justify-between gap-4">
         <div>
           <div class="flex flex-wrap items-center gap-3">
@@ -750,7 +795,7 @@
     </div>
 
     <!-- LOGISTICS CORRIDOR & REFERENCE CARDS -->
-    <section class="grid grid-cols-1 md:grid-cols-3 gap-5">
+    <section id="operationsTips" class="grid grid-cols-1 md:grid-cols-3 gap-5">
       <div class="bg-white rounded-2xl border border-slate-200/90 overflow-hidden shadow-sm">
         <div class="h-36 bg-slate-900 overflow-hidden">
           <img
@@ -1091,6 +1136,7 @@
     }
 
     async function openNewLR() {
+      openModule('ledger');
       closeEntryForm();
       recordsLoaded = false;
       nextLRNumber = "";
@@ -1406,6 +1452,36 @@
       }
     }
 
+    let activeModule='ledger';
+    const modulePanels={dashboard:'dashboardModule',ledger:'ledgerModule',payments:'paymentsPanel',reports:'reportsPanel',users:'userAdminPanel',expenses:document.getElementById('expensesPanel')?'expensesPanel':'expensesUnavailable',finance:'financePanel'};
+    async function openModule(name){
+      const panel=document.getElementById(modulePanels[name]);if(!panel)return;
+      if((['users','expenses','finance'].includes(name)&&USER_ROLE!=='admin')||(name==='dashboard'&&USER_ROLE==='editor'))return;
+      activeModule=name;
+      Object.values(modulePanels).forEach(id=>{const item=document.getElementById(id);if(item)item.hidden=id!==modulePanels[name];});
+      document.getElementById('entryFormHome')?.toggleAttribute('hidden',name!=='ledger');
+      const tips=document.getElementById('operationsTips');if(tips)tips.hidden=name!=='dashboard';
+      document.querySelectorAll('[data-module]').forEach(button=>{if(button.dataset.module===name)button.setAttribute('aria-current','page');else button.removeAttribute('aria-current');});
+      if(name==='payments')await loadPayments();
+      if(name==='reports')await loadReports();
+      if(name==='users')await loadUsers();
+      if(name==='expenses'&&panel.id==='expensesPanel')await loadExpenses();
+      if(name==='finance')await loadFinance();
+    }
+    function labelMobileTables(){
+      document.querySelectorAll('main table').forEach(table=>{
+        const headers=Array.from(table.querySelectorAll('thead th')).map(h=>h.textContent.trim());
+        if(!headers.length)return;
+        table.classList.add('mobile-cards');
+        table.querySelectorAll('tbody tr:not(#inlineEditor)').forEach(row=>Array.from(row.children).forEach((cell,index)=>{if(cell.tagName==='TD'&&cell.colSpan===1)cell.dataset.label=headers[index]||'Action';}));
+      });
+    }
+    if(typeof MutationObserver!=='undefined'){
+      const mobileTableObserver=new MutationObserver(labelMobileTables);
+      mobileTableObserver.observe(document.querySelector('main'),{childList:true,subtree:true});
+      labelMobileTables();
+      openModule('ledger');
+    }
     let submittedInvoiceLRs=new Set();
     function paymentLRKey(value){return String(value||'').trim().toUpperCase().replace(/-(\d+)$/,(_,n)=>'-'+String(Number(n)));}
     function applyPaymentVisibility(rows){submittedInvoiceLRs=new Set((rows||[]).filter(r=>r.submitted_date).map(r=>paymentLRKey(r.lr_number)));}

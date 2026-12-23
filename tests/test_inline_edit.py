@@ -27,6 +27,7 @@ function find(node,id){return node.id===id?node:node.children.map(n=>find(n,id))
 global.document={getElementById:id=>find(root,id),createElement:()=>new Node(),querySelectorAll:()=>[button10,button11]};
 let activeEditRow=null,editingRecord=false,lrNumberChanged=false,recordsLoaded=true,nextLRNumber='LR3';const USER_ROLE='admin';
 const allRecords=[{row_num:10,lr_number:'LR1',owner:'First'},{row_num:11,lr_number:'LR2',owner:'Second'}];
+function openModule(name){assert.equal(name,'ledger');}
 function newEntryDefaults(){fields[0].value='LR3';}async function loadRecords(){};
 '''
         checks=r'''
