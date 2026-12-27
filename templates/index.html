@@ -245,10 +245,23 @@
     <button type="button" data-module="reports" onclick="openModule('reports')">Reports</button>
     {% if role == 'admin' %}<button type="button" data-module="users" onclick="openModule('users')">Users</button>{% endif %}
     {% if role == 'admin' and finance_enabled %}<button type="button" data-module="finance" onclick="openModule('finance')">Finance Desk</button>{% endif %}
+    {% if role == 'admin' and gps_tracking_enabled %}<button type="button" data-module="tracking" onclick="openModule('tracking')">GPS Tracking</button>{% endif %}
   </nav>
 
   <!-- MAIN CONTENT -->
   <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 flex-1">
+
+    {% if role == 'admin' and gps_tracking_enabled %}
+    <section id="gpsTrackingPanel" hidden class="mb-8 rounded-2xl border border-slate-200 bg-white shadow-sm p-4 sm:p-6">
+      <h2 class="text-xl font-bold">Driver GPS tracking · pilot</h2>
+      <p class="text-sm text-slate-600 mt-2">Administrator only. Issue a 72-hour link for an in-transit LR, send it to the driver yourself, and track only after explicit consent. Browser must remain visible. Revoke at delivery, driver changes or withdrawal; the app also rejects new points once an LR is no longer in transit. No tracking by phone number.</p>
+      <p id="gpsError" role="status" class="text-sm mt-3 text-amber-800"></p>
+      <div class="flex flex-wrap gap-2 mt-4"><button id="gpsSetup" type="button" hidden class="px-3 py-2 rounded bg-slate-800 text-white">Initialize private tracking tab</button><button id="gpsRefresh" type="button" class="px-3 py-2 rounded border">Refresh GPS status</button></div>
+      <form id="gpsCreate" hidden class="mt-4 flex flex-wrap gap-2"><label for="gpsLR" class="sr-only">Active LR</label><select id="gpsLR" required class="border rounded p-2 flex-1 min-w-44"></select><button type="submit" class="bg-teal-700 text-white rounded px-4 py-2">Create driver link</button></form>
+      <div id="gpsLinkBox" hidden class="mt-3 rounded bg-amber-50 border p-3"><p class="font-semibold">Copy and send privately to the assigned driver. Shown only once; do not share beyond the trip.</p><input id="gpsLink" readonly class="w-full p-2 mt-2 border rounded" aria-label="Private trip link"><button id="gpsCopy" type="button" class="px-3 py-2 rounded border mt-2">Copy link</button><button id="gpsClear" type="button" class="px-3 py-2 rounded border mt-2">Clear link from screen</button></div>
+      <div id="gpsTrips" class="mt-4 grid grid-cols-1 lg:grid-cols-2 gap-3"></div>
+    </section>
+    {% endif %}
 
     <div id="dashboardModule" hidden>
     <!-- Quick KPI Strip -->
@@ -1467,10 +1480,10 @@
     }
 
     let activeModule='ledger';
-    const modulePanels={dashboard:'dashboardModule',ledger:'ledgerModule',payments:'paymentsPanel',invoices:'invoicePanel',reports:'reportsPanel',users:'userAdminPanel',expenses:document.getElementById('expensesPanel')?'expensesPanel':'expensesUnavailable',finance:'financePanel'};
+    const modulePanels={dashboard:'dashboardModule',ledger:'ledgerModule',payments:'paymentsPanel',invoices:'invoicePanel',reports:'reportsPanel',users:'userAdminPanel',expenses:document.getElementById('expensesPanel')?'expensesPanel':'expensesUnavailable',finance:'financePanel',tracking:'gpsTrackingPanel'};
     async function openModule(name){
       const panel=document.getElementById(modulePanels[name]);if(!panel)return;
-      if((['users','expenses','finance'].includes(name)&&USER_ROLE!=='admin')||(name==='dashboard'&&USER_ROLE==='editor'))return;
+      if((['users','expenses','finance','tracking'].includes(name)&&USER_ROLE!=='admin')||(name==='dashboard'&&USER_ROLE==='editor'))return;
       activeModule=name;
       Object.values(modulePanels).forEach(id=>{const item=document.getElementById(id);if(item)item.hidden=id!==modulePanels[name];});
       document.getElementById('entryFormHome')?.toggleAttribute('hidden',name!=='ledger');
@@ -1482,7 +1495,9 @@
       if(name==='users')await loadUsers();
       if(name==='expenses'&&panel.id==='expensesPanel')await loadExpenses();
       if(name==='finance')await loadFinance();
+      if(name==='tracking')await loadGpsTracking();
     }
+
     function labelMobileTables(){
       if(!window.matchMedia('(max-width:639px)').matches)return;
       document.querySelectorAll('main table').forEach(table=>{
@@ -1981,7 +1996,24 @@
 
     newEntryDefaults();
     loadRecords();
-  </script>
+    const gpsEl=id=>document.getElementById(id);
+    let gpsBusy=false;
+    async function gpsRequest(path,method='GET',body=null){const opt={method,cache:'no-store'};if(body!==null){opt.headers={'Content-Type':'application/json'};opt.body=JSON.stringify(body)}const r=await fetch(path,opt);const d=await r.json();if(!r.ok)throw new Error(typeof d.detail==='string'?d.detail:'GPS request failed.');return d;}
+    function gpsMessage(text){gpsEl('gpsError').textContent=text;}
+    function gpsNode(tag,text,cls=''){const el=document.createElement(tag);el.textContent=text;el.className=cls;return el;}
+    function gpsClearLink(){gpsEl('gpsLink').value='';gpsEl('gpsLinkBox').hidden=true;}
+    function gpsTrail(points){const svg=document.createElementNS('http://www.w3.org/2000/svg','svg');svg.setAttribute('viewBox','0 0 300 140');svg.setAttribute('role','img');svg.setAttribute('aria-label','Relative recent GPS trail, not a road map');svg.classList.add('w-full','bg-slate-50','rounded');const ys=points.map(p=>p.latitude),xs=points.map(p=>p.longitude),minX=Math.min(...xs),minY=Math.min(...ys),dx=Math.max(Math.max(...xs)-minX,.0001),dy=Math.max(Math.max(...ys)-minY,.0001);const coords=points.map(p=>[15+270*(p.longitude-minX)/dx,125-110*(p.latitude-minY)/dy]);const line=document.createElementNS(svg.namespaceURI,'polyline');line.setAttribute('points',coords.map(c=>c.join(',')).join(' '));line.setAttribute('fill','none');line.setAttribute('stroke','#0f766e');line.setAttribute('stroke-width','3');svg.append(line);const last=document.createElementNS(svg.namespaceURI,'circle');last.setAttribute('cx',coords.at(-1)[0]);last.setAttribute('cy',coords.at(-1)[1]);last.setAttribute('r','5');last.setAttribute('fill','#dc2626');svg.append(last);return svg;}
+    async function loadGpsTracking(){if(!gpsEl('gpsTrackingPanel')||gpsBusy)return;gpsBusy=true;gpsMessage('Loading private tracking data…');try{const d=await gpsRequest('/api/tracking');gpsEl('gpsSetup').hidden=d.ready;gpsEl('gpsCreate').hidden=!d.ready;gpsEl('gpsLR').replaceChildren(new Option('Choose active in-transit LR',''),...d.eligible.map(l=>new Option(`${l.lr} · ${l.origin} → ${l.destination}`,l.lr)));const cards=d.trips.map(trip=>{const card=gpsNode('article','','p-4 rounded-xl border border-slate-200');card.append(gpsNode('h3',`${trip.lr} · ${trip.status}`,'font-semibold'),gpsNode('p',`${trip.route.origin||'—'} → ${trip.route.destination||'—'} · ${trip.route.vehicle||'—'}`,'text-sm text-slate-600'),gpsNode('p','Expires: '+new Date(trip.expires).toLocaleString(),'text-sm'));if(trip.last){card.append(gpsNode('p',`Last fix: ${new Date(trip.last.time).toLocaleString()} · accuracy ±${Math.round(trip.last.accuracy)} m`,'text-sm'),gpsNode('p',`${trip.last.latitude.toFixed(5)}, ${trip.last.longitude.toFixed(5)}`,'font-mono text-sm'));const a=gpsNode('a','Open last location in Google Maps','text-blue-700 underline text-sm');a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(`${trip.last.latitude},${trip.last.longitude}`);a.target='_blank';a.rel='noopener noreferrer';card.append(a,gpsNode('p','Recent fixes (relative trail, not a road map)','text-xs mt-3 text-slate-600'),gpsTrail(trip.trail));}if(!['Stopped','Expired'].includes(trip.status)){const stop=gpsNode('button','Revoke driver link','px-3 py-2 mt-3 rounded border text-red-700');stop.type='button';stop.onclick=async()=>{if(!confirm('Stop this trip and permanently revoke its link?'))return;stop.disabled=true;try{await gpsRequest(`/api/tracking/trips/${encodeURIComponent(trip.id)}/stop`,'POST',{});gpsClearLink();await loadGpsTracking();}catch(e){gpsMessage(e.message);stop.disabled=false;}};card.append(stop);}return card;});gpsEl('gpsTrips').replaceChildren(...cards);gpsMessage(d.ready?(cards.length?'Location timestamps are the last received fixes, not guaranteed live movement.':'No GPS trips yet.'):'Initialize the dedicated pilot spreadsheet to begin.');}catch(e){gpsMessage(e.message);gpsEl('gpsCreate').hidden=true;}finally{gpsBusy=false;}}
+    if(typeof window!=='undefined'&&USER_ROLE==='admin'&&gpsEl('gpsTrackingPanel')){
+    gpsEl('gpsSetup').onclick=async()=>{gpsEl('gpsSetup').disabled=true;try{await gpsRequest('/api/tracking/setup','POST',{});await loadGpsTracking();}catch(e){gpsMessage(e.message);}finally{gpsEl('gpsSetup').disabled=false;}};
+    gpsEl('gpsRefresh').onclick=loadGpsTracking;
+    gpsEl('gpsCreate').onsubmit=async event=>{event.preventDefault();const button=event.target.querySelector('button');button.disabled=true;gpsClearLink();try{const d=await gpsRequest('/api/tracking/trips','POST',{lr_number:gpsEl('gpsLR').value});gpsEl('gpsLink').value=location.origin+'/driver-track#token='+encodeURIComponent(d.token);gpsEl('gpsLinkBox').hidden=false;await loadGpsTracking();}catch(e){gpsMessage(e.message);}finally{button.disabled=false;}};
+    gpsEl('gpsCopy').onclick=async()=>{try{await navigator.clipboard.writeText(gpsEl('gpsLink').value);gpsMessage('Private link copied. Send it to the assigned driver only.');}catch(e){gpsEl('gpsLink').select();gpsMessage('Select and copy the private link manually.');}};
+    gpsEl('gpsClear').onclick=gpsClearLink;
+    setInterval(()=>{if(activeModule==='tracking'&&!document.hidden)loadGpsTracking()},60000);
+    }
+
+</script>
   {% endif %}
 </body>
 </html>

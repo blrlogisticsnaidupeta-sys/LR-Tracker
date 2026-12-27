@@ -6,7 +6,8 @@
       "use": "@vercel/python",
       "config": {
         "includeFiles": [
-          "assets/blr-letterhead.pdf"
+          "assets/blr-letterhead.pdf",
+          "templates/driver_track.html"
         ]
       }
     }
