@@ -16,6 +16,7 @@ from googleapiclient.discovery import build
 from vercel import blob
 from api.invoice import build_invoice
 from api.payment_routes import router as payment_router
+from api import tracking
 from api import payments as invoice_payments
 from api.export import export_csv
 from api.reports import build_reports, report_csv
@@ -453,6 +454,7 @@ async def serve_ui(request: Request):
             "role": user["role"] if user else "",
             "username": user["display_name"] if user else "",
             "finance_enabled": finance_enabled(),
+            "gps_tracking_enabled": tracking.enabled(),
         },
     )
 
@@ -1091,3 +1093,5 @@ async def upload_lr_image(
 
 app.include_router(payment_router(lambda request: get_current_user(request), list_lrs,
                                   lambda: get_sheets_service(), entry_today))
+
+app.include_router(tracking.router(lambda request: get_current_user(request), lambda: get_sheets_service()))
