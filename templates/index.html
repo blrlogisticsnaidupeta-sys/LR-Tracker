@@ -1122,8 +1122,18 @@
       window.location.reload();
     }
 
+    let alertDismissTimer = null;
+    function clearNotifications() {
+      clearTimeout(alertDismissTimer);alertDismissTimer=null;
+      for(const id of ['alertBox','entryAlert']) {
+        const box=document.getElementById(id);
+        if(box){box.classList.add('hidden');box.textContent='';}
+      }
+    }
     function showAlert(msg, isError = false) {
+      clearNotifications();
       const box = document.getElementById(activeEditRow !== null ? "entryAlert" : "alertBox");
+      box.setAttribute('role',isError?'alert':'status');
       box.textContent = msg;
       box.className = `mb-6 p-4 rounded-xl text-sm font-medium ${
         isError
@@ -1131,6 +1141,7 @@
           : "bg-emerald-50 text-emerald-800 border border-emerald-200"
       }`;
       box.classList.remove("hidden");
+      if(!isError)alertDismissTimer=setTimeout(clearNotifications,5000);
     }
 
     document.getElementById("lrForm")?.addEventListener("input", event => {
@@ -1484,6 +1495,7 @@
     async function openModule(name){
       const panel=document.getElementById(modulePanels[name]);if(!panel)return;
       if((['users','expenses','finance','tracking'].includes(name)&&USER_ROLE!=='admin')||(name==='dashboard'&&USER_ROLE==='editor'))return;
+      if(typeof clearNotifications==='function')clearNotifications();
       activeModule=name;
       Object.values(modulePanels).forEach(id=>{const item=document.getElementById(id);if(item)item.hidden=id!==modulePanels[name];});
       document.getElementById('entryFormHome')?.toggleAttribute('hidden',name!=='ledger');
@@ -1933,6 +1945,7 @@
     if (lrForm) {
       lrForm.addEventListener("submit", async (e) => {
         e.preventDefault();
+        clearNotifications();
         const btn = document.getElementById("submitBtn");
         btn.disabled = true;
         btn.textContent = "Saving...";
@@ -1978,7 +1991,7 @@
           const data = await res.json();
           if (!res.ok) throw new Error(data.detail || "Save failed");
 
-          const message = `Saved! LR ${data.lr_number} was ${data.action} at Row ${data.row}.${uploadedImageUrl ? " Attachment image URLs saved." : ""}`;
+          const message = `LR ${data.lr_number} ${data.action === 'updated' ? 'updated' : 'saved'} successfully.`;
           closeEntryForm();
           showAlert(message);
           await loadRecords();
