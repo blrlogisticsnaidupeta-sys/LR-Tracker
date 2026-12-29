@@ -12,15 +12,17 @@ from api import payments
 
 
 class PaymentTest(unittest.TestCase):
-    def test_submitted_lrs_leave_live_list_and_return_if_unsubmitted(self):
+    def test_only_fully_cleared_invoices_leave_live_list(self):
         html=Path('templates/index.html').read_text(encoding='utf-8')
-        code=html[html.index('    let submittedInvoiceLRs='):html.index('    let paymentData=')]
+        code=html[html.index('    let clearedInvoiceLRs='):html.index('    let paymentData=')]
         checks="""
 const assert=require('node:assert/strict');
 const records=[{lr_number:'BLR-2026-1010'},{lr_number:'BLR-2026-1011'},{lr_number:'BLR-2026-1012'}];
-applyPaymentVisibility([{lr_number:'BLR-2026-01010',submitted_date:'2026-12-01',status:'Cleared'},{lr_number:'BLR-2026-1011',submitted_date:'2026-12-02',status:'Partially paid'},{lr_number:'BLR-2026-1012',status:'Not submitted'}]);
-assert.deepEqual(liveLedgerRecords(records),[records[2]]);
+applyPaymentVisibility([{lr_number:'BLR-2026-01010',submitted_date:'2026-12-01',status:'Cleared',outstanding:'0.00'},{lr_number:'BLR-2026-1011',submitted_date:'2026-12-02',status:'Partially paid',outstanding:'1000'},{lr_number:'BLR-2026-1012',status:'Not submitted'}]);
+assert.deepEqual(liveLedgerRecords(records),[records[1],records[2]]);
 assert.equal(records.length,3);
+for(const status of ['Submitted','Awaiting credit','Partially paid']){applyPaymentVisibility([{lr_number:records[0].lr_number,submitted_date:'2026-12-01',status,outstanding:'1000'}]);assert.equal(liveLedgerRecords(records).length,3);}
+for(const outstanding of [null,undefined,'','bad','1000']){applyPaymentVisibility([{lr_number:records[0].lr_number,submitted_date:'2026-12-01',status:'Cleared',outstanding}]);assert.equal(liveLedgerRecords(records).length,3);}
 applyPaymentVisibility([]);assert.equal(liveLedgerRecords(records).length,3);
 """
         result=subprocess.run(['node','-'],input=code+checks,text=True,capture_output=True)

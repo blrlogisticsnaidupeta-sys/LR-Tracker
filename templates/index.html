@@ -1588,10 +1588,10 @@
       labelMobileTables();
       openModule('ledger');
     }
-    let submittedInvoiceLRs=new Set();
+    let clearedInvoiceLRs=new Set();
     function paymentLRKey(value){return String(value||'').trim().toUpperCase().replace(/-(\d+)$/,(_,n)=>'-'+String(Number(n)));}
-    function applyPaymentVisibility(rows){submittedInvoiceLRs=new Set((rows||[]).filter(r=>r.submitted_date).map(r=>paymentLRKey(r.lr_number)));}
-    function liveLedgerRecords(records){return records.filter(r=>!submittedInvoiceLRs.has(paymentLRKey(r.lr_number)));}
+    function applyPaymentVisibility(rows){clearedInvoiceLRs=new Set((rows||[]).filter(r=>r.submitted_date&&r.status==='Cleared'&&r.outstanding!==null&&r.outstanding!==undefined&&String(r.outstanding).trim()!==''&&Number(r.outstanding)===0).map(r=>paymentLRKey(r.lr_number)));}
+    function liveLedgerRecords(records){return records.filter(r=>!clearedInvoiceLRs.has(paymentLRKey(r.lr_number)));}
     let paymentData=null, paymentEditing=null, paymentUpdateId=null, paymentBusy=false;
     async function togglePayments(){const panel=document.getElementById('paymentsPanel');panel.hidden=!panel.hidden;if(!panel.hidden){panel.scrollIntoView({behavior:'smooth'});await loadPayments();}}
     async function loadPayments(){
@@ -1928,7 +1928,7 @@
         }
         if(data.payments){
           paymentData=data.payments;applyPaymentVisibility(paymentData.rows);
-          document.getElementById('ledgerPaymentNotice').textContent='Submitted invoices are shown in Invoice payments.';
+          document.getElementById('ledgerPaymentNotice').textContent='Submitted invoices remain here until payment is fully cleared. Cleared invoices are available in Invoice Payments.';
         } else if(data.payments_error){
           document.getElementById('ledgerPaymentNotice').textContent=data.payments_error;
         }
