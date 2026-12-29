@@ -342,6 +342,7 @@
         <p class="text-xs text-slate-500">Includes Freight + Others, 18% GST and bank details. Downloading does not mark the invoice as submitted.</p>
         <p id="invoiceError" role="alert" class="text-sm text-red-700"></p><p id="invoiceSuccess" role="status" class="text-sm text-emerald-700"></p>
         <button id="invoiceDownload" type="submit" disabled class="rounded-lg bg-amber-600 px-4 py-3 text-sm font-semibold text-white disabled:opacity-50">Download PDF</button>
+        {% if role == 'admin' %}<button type="button" onclick="if(invoiceRow!==null)openTransporterAccount(invoiceRow)" class="rounded-lg border px-4 py-3 text-sm">Transporter bank details for selected LR</button>{% endif %}
       </form>
     </section>
 
@@ -879,6 +880,23 @@
 
 
 
+  {% if role == 'admin' %}
+  <dialog id="transporterDialog" class="w-full max-w-xl rounded-2xl border border-slate-200 p-5 shadow-xl backdrop:bg-slate-900/40" style="max-height:90dvh;overflow:auto;width:min(36rem,calc(100% - 24px))">
+    <div class="flex justify-between gap-3 mb-4"><div><h2 class="font-bold text-lg">Transporter bank details</h2><p id="transporterLR" class="text-sm text-slate-500"></p></div><button type="button" onclick="document.getElementById('transporterDialog').close()" class="rounded-lg border px-3 py-2">Close</button></div>
+    <p class="text-xs text-slate-500 mb-4">Admin access only. Enter all bank fields, attach an image, or provide both. Save the LR first when creating a new record.</p>
+    <form id="transporterForm" class="space-y-4">
+      <div><label for="transporterHolder" class="text-xs font-semibold block mb-1">Account holder</label><input id="transporterHolder" name="account_holder" maxlength="120" class="w-full rounded-lg border p-2"></div>
+      <div><label for="transporterBank" class="text-xs font-semibold block mb-1">Bank name</label><input id="transporterBank" name="bank" maxlength="120" class="w-full rounded-lg border p-2"></div>
+      <div><label for="transporterNumber" class="text-xs font-semibold block mb-1">Account number</label><input id="transporterNumber" name="account_number" inputmode="numeric" maxlength="40" autocomplete="off" class="w-full rounded-lg border p-2"></div>
+      <div><label for="transporterIFSC" class="text-xs font-semibold block mb-1">IFSC</label><input id="transporterIFSC" name="ifsc" maxlength="11" autocomplete="off" class="w-full rounded-lg border p-2"></div>
+      <div><label for="transporterRemarks" class="text-xs font-semibold block mb-1">Remarks</label><input id="transporterRemarks" name="remarks" maxlength="240" class="w-full rounded-lg border p-2"></div>
+      <div><label for="transporterImage" class="text-xs font-semibold block mb-1">Bank details image (optional)</label><input id="transporterImage" name="image" type="file" accept="image/jpeg,image/png,image/webp" class="w-full rounded-lg border p-2"><p class="text-xs text-slate-500 mt-1">JPEG, PNG or WebP, up to 4 MB. Leave blank to keep the existing image.</p></div>
+      <button id="transporterViewImage" type="button" hidden onclick="downloadTransporterImage()" class="border rounded-lg px-3 py-2 text-sm">Download existing bank image</button>
+      <p id="transporterNotice" role="status" class="text-sm"></p>
+      <button id="transporterSave" type="submit" disabled class="bg-amber-600 text-white rounded-lg px-4 py-2 disabled:opacity-50">Save bank details</button>
+    </form>
+  </dialog>
+  {% endif %}
   <!-- FOOTER -->
   <footer class="bg-white border-t border-slate-200 py-4 px-4 sm:px-6 text-xs text-slate-500">
     <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2">
@@ -1423,6 +1441,48 @@
       });
     }
 
+    let transporterContext=null,transporterBusy=false,transporterGeneration=0;
+    async function openTransporterAccount(row){
+      if(USER_ROLE!=='admin'||transporterBusy)return;
+      const record=allRecords.find(r=>Number(r.row_num)===row);if(!record)return;
+      const generation=++transporterGeneration,form=document.getElementById('transporterForm');
+      transporterContext=null;form.reset();document.getElementById('transporterSave').disabled=true;
+      document.getElementById('transporterViewImage').hidden=true;document.getElementById('transporterLR').textContent=record.lr_number;
+      document.getElementById('transporterNotice').textContent='Loading bank details…';
+      const dialog=document.getElementById('transporterDialog');if(!dialog.open)dialog.showModal();
+      try{
+        const data=await financeFetch('/api/lrs/transporter-account?lr_number='+encodeURIComponent(record.lr_number));
+        if(generation!==transporterGeneration||!dialog.open)return;
+        for(const field of form.elements)if(field.name&&field.type!=='file')field.value=data[field.name]||'';
+        transporterContext={lr_number:record.lr_number,version:data.version,update_id:crypto.randomUUID()};
+        document.getElementById('transporterViewImage').hidden=!data.has_image;
+        document.getElementById('transporterNotice').textContent='';document.getElementById('transporterSave').disabled=false;
+      }catch(error){if(generation===transporterGeneration)document.getElementById('transporterNotice').textContent=error.message;}
+    }
+    async function downloadTransporterImage(){
+      if(!transporterContext)return;
+      try{
+        const response=await fetch('/api/lrs/transporter-account/image?lr_number='+encodeURIComponent(transporterContext.lr_number),{cache:'no-store'});
+        if(!response.ok){const data=await response.json();throw new Error(data.detail||'Bank image could not be downloaded.');}
+        const url=URL.createObjectURL(await response.blob()),link=document.createElement('a');link.href=url;link.download='Transporter-'+transporterContext.lr_number+'.'+(response.headers.get('Content-Type')||'image/jpeg').split('/')[1];
+        document.body.append(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+      }catch(error){document.getElementById('transporterNotice').textContent=error.message;}
+    }
+    document.getElementById('transporterDialog')?.addEventListener('close',()=>{transporterGeneration++;transporterContext=null;document.getElementById('transporterForm').reset();});
+    document.getElementById('transporterForm')?.addEventListener('submit',async event=>{
+      event.preventDefault();if(!transporterContext||transporterBusy)return;
+      const payload=new FormData(event.target);Object.entries(transporterContext).forEach(([k,v])=>payload.set(k,v));
+      const file=document.getElementById('transporterImage').files[0];
+      if(file&&file.size>4*1024*1024){document.getElementById('transporterNotice').textContent='Image must be no larger than 4 MB.';return;}
+      if(!file)payload.delete('image');
+      transporterBusy=true;document.getElementById('transporterSave').disabled=true;
+      try{
+        const response=await fetch('/api/lrs/transporter-account',{method:'POST',body:payload});const data=await response.json();if(!response.ok)throw new Error(data.detail||'Bank details could not be saved.');
+        if(transporterContext){transporterContext.version++;transporterContext.update_id=crypto.randomUUID();document.getElementById('transporterImage').value='';if(file)document.getElementById('transporterViewImage').hidden=false;document.getElementById('transporterNotice').textContent='Bank details saved for '+transporterContext.lr_number+'.';}
+      }catch(error){document.getElementById('transporterNotice').textContent=error.message;}
+      finally{transporterBusy=false;document.getElementById('transporterSave').disabled=!transporterContext;}
+    });
+
     let invoiceRow = null, invoiceSelectedLR = '';
     function populateInvoiceOptions(){
       const select=document.getElementById('invoiceSelect');
@@ -1934,6 +1994,7 @@
               <button type="button" data-edit-row="${Number(r.row_num)}" aria-expanded="false" aria-controls="inlineEditor" onclick="editRecordByRow(${Number(r.row_num)})" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-amber-100 text-slate-800 hover:text-amber-900 text-xs font-semibold transition">
                 Edit
               </button>
+              ${USER_ROLE==='admin'?`<button type="button" onclick="openTransporterAccount(${Number(r.row_num)})" class="ml-2 rounded-md border px-2.5 py-2 text-xs font-semibold">Bank details</button>`:''}
             </td>` : ""}
           </tr>
         `;

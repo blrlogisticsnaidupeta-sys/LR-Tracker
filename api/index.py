@@ -16,6 +16,7 @@ from googleapiclient.discovery import build
 from vercel import blob
 from api.invoice import build_invoice
 from api.payment_routes import router as payment_router
+from api.transporter_accounts import router as transporter_accounts_router
 from api import tracking
 from api import payments as invoice_payments
 from api.export import export_csv
@@ -1095,3 +1096,5 @@ app.include_router(payment_router(lambda request: get_current_user(request), lis
                                   lambda: get_sheets_service(), entry_today))
 
 app.include_router(tracking.router(lambda request: get_current_user(request), lambda: get_sheets_service()))
+app.include_router(transporter_accounts_router(lambda request: get_current_user(request), list_lrs,
+                                               lambda: get_sheets_service()))
