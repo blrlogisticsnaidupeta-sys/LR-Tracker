@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Optional
 from datetime import datetime, timedelta, timezone
 from api.export import export_csv
-from api.reports import build_reports, report_csv
+from api.reports import build_reports, report_csv, net_profit_report
 from api.lr_access import user_can_access_lr, next_assigned_lr, lr_identity, row_is_active
 
 
@@ -36,6 +36,10 @@ class RangeAPITest(unittest.TestCase):
         self.service=Sheets();self.rows=[self.row]
         self.scope=dict(Request=object,LRRecord=object,ExportRequest=object,export_csv=export_csv,build_reports=build_reports,report_csv=report_csv,Response=lambda content,media_type,headers:SimpleNamespace(content=content,headers=headers),UploadFile=object,Optional=Optional,datetime=datetime,timedelta=timedelta,timezone=timezone,os=os,re=re,SHEET_NAME='LR Traffic Tracker',USERS_SHEET_NAME='Users',USER_HEADERS=['UserId','DisplayName','Username','PasswordHash','Role','Active'],ALLOWED_ROLES={'admin','editor','visitor'},get_current_user=lambda request:self.user,get_sheets_service=lambda:self.service,HTTPException=HTTPError,user_can_access_lr=user_can_access_lr,next_assigned_lr=next_assigned_lr,lr_identity=lr_identity,row_is_active=row_is_active,Form=lambda value:value,File=lambda value:value)
         exec(compile(ast.Module(body=nodes,type_ignores=[]),'range-api','exec'),self.scope)
+        self.scope['net_profit_report']=net_profit_report
+        net_endpoint=next(n for n in tree.body if isinstance(n,ast.AsyncFunctionDef) and n.name=='get_net_profit')
+        net_endpoint.decorator_list=[]
+        exec(compile(ast.Module(body=[net_endpoint],type_ignores=[]),'net-profit-api','exec'),self.scope)
         self.original=os.environ.get('SPREADSHEET_ID');os.environ['SPREADSHEET_ID']='test'
         fields=[n.target.id for model in tree.body if isinstance(model,ast.ClassDef) and model.name=='LRRecord' for n in model.body if isinstance(n,ast.AnnAssign)]
         self.record=SimpleNamespace(**{key:'' for key in fields});self.record.is_new=False;self.record.lr_number=self.row[0]
@@ -51,6 +55,32 @@ class RangeAPITest(unittest.TestCase):
         users=self.scope['read_users'](self.service)
         self.assertEqual(users[0]['lr_from'],'1010');self.assertEqual(users[0]['lr_to'],'1020')
         self.assertTrue(self.service.range.endswith('A1:H'))
+
+    def test_company_net_profit_requires_admin(self):
+        for role in ('editor','visitor'):
+            self.user['role']=role
+            with self.assertRaises(HTTPError) as error:self.call('get_net_profit',None)
+            self.assertEqual(error.exception.status_code,403)
+            with self.assertRaises(HTTPError) as error:self.call('download_report',None,'net-profit','')
+            self.assertEqual(error.exception.status_code,404)
+        self.scope['get_current_user']=lambda request:None
+        with self.assertRaises(HTTPError) as error:self.call('get_net_profit',None)
+        self.assertEqual(error.exception.status_code,401)
+
+    def test_net_profit_endpoint_reads_expenses_without_writes(self):
+        self.user['role']='admin';self.row[8]='2026-12-01';self.row[22]='100';self.row[23]='90';self.row[26]='0'
+        original=self.service.execute
+        def execute():
+            if self.service.range.startswith("'Expenses'"):return {'values':[['Date','Amount'],['2026-12-01',3]]}
+            return original()
+        self.service.execute=execute
+        result=self.call('get_net_profit',None,'2026-12')
+        self.assertEqual(result['summary']['net'],7);self.assertIsNone(self.saved)
+        def unavailable():
+            if self.service.range.startswith("'Expenses'"):raise RuntimeError('offline')
+            return original()
+        self.service.execute=unavailable
+        self.assertIsNone(self.call('get_net_profit',None)['summary']['net'])
 
     def test_list_all_roles(self):
         self.rows=[self.row,['BLR-2026-2000']+['']*32+['A']]

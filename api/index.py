@@ -20,7 +20,7 @@ from api.transporter_accounts import router as transporter_accounts_router
 from api import tracking
 from api import payments as invoice_payments
 from api.export import export_csv
-from api.reports import build_reports, report_csv
+from api.reports import build_reports, report_csv, net_profit_report
 from api.finance import (SHEET as FINANCE_SHEET, HEADERS as FINANCE_HEADERS, parse_events,
                          summary as finance_summary, make_event, event_row)
 from api.expenses import (EXPENSE_SHEET, snapshot as expense_snapshot, validate_fields as validate_expense_fields,
@@ -603,7 +603,7 @@ async def load_report_data(request, month=""):
         expenses = []
         warning = "Expenses could not be read. Check the Expenses tab name and spreadsheet access. LR reports remain available."
     accounts = read_users() if user["role"] == "admin" else None
-    result = build_reports(ledger["records"], user, expenses, accounts, month)
+    result = build_reports(ledger["records"], user, expenses, accounts, month,expenses_unavailable=bool(warning))
     result["expense_warning"] = warning
     return result
 
@@ -611,6 +611,20 @@ async def load_report_data(request, month=""):
 @app.get("/api/reports")
 async def list_reports(request: Request, month: str = ""):
     return await load_report_data(request, month)
+
+
+@app.get('/api/net-profit')
+async def get_net_profit(request:Request,month:str=''):
+    user=get_current_user(request)
+    if not user:raise HTTPException(401,'Authentication required.')
+    if user['role']!='admin':raise HTTPException(403,'Company net profit is restricted to admins.')
+    if month and month!='undated' and not re.fullmatch(r'\d{4}-(0[1-9]|1[0-2])',month):raise HTTPException(400,'Choose a valid month.')
+    ledger=await list_lrs(request)
+    unavailable=False
+    try:
+        values=get_sheets_service().spreadsheets().values().get(spreadsheetId=os.getenv('SPREADSHEET_ID'),range="'Expenses'!A1:AZ",valueRenderOption='UNFORMATTED_VALUE',dateTimeRenderOption='SERIAL_NUMBER').execute().get('values',[])
+    except Exception:values=[];unavailable=True
+    return net_profit_report(ledger['records'],values,month,unavailable)
 
 
 @app.get("/api/reports/export")

@@ -27,7 +27,7 @@ def report(key,title,columns,rows,note='',numeric=()):
 def normalize(value):return re.sub(r'[^a-z0-9]','',str(value).casefold())
 
 
-def expense_data(values,user,visible_lrs,month=''):
+def expense_data(values,user,visible_lrs,month='',operating_only=False):
     aliases={
         'lr':{'lr','lrno','lrnumber','lorryreceiptnumber'},
         'date':{'date','expensedate','transactiondate'},
@@ -35,6 +35,7 @@ def expense_data(values,user,visible_lrs,month=''):
         'category':{'category','expensetype','expensecategory','head','expensehead'},
         'description':{'description','desciption','particulars','details'},
         'active':{'activeflag','activeinactiveflag','isactive','active'},
+        'included_booking':{'includedinbooking','includedinbookingamount','alreadyinbooking'},
     }
     if not values:return [],[],[], 'Expenses tab is empty.'
     # Permit a title or notes above the header, without guessing column positions.
@@ -67,6 +68,7 @@ def expense_data(values,user,visible_lrs,month=''):
         if not any(str(v).strip() for v in raw):continue
         row=(list(raw)+['']*len(headers))[:len(headers)]
         if positions['active'] is not None and normalize(get(row,'active')) not in {'a','true','1','active','yes'}:continue
+        if operating_only and normalize(get(row,'included_booking')) in {'yes','y','true','1','included'}:continue
         linked=str(get(row,'lr')).strip()
         if linked and lr_identity(linked) not in allowed:continue
         if not linked and user['role']!='admin':continue
@@ -88,7 +90,42 @@ def expense_data(values,user,visible_lrs,month=''):
     return [str(h or f'Column {i+1}') for i,h in enumerate(headers)],output,grouped,note,sorted(months,reverse=True),positions['amount']
 
 
-def build_reports(records,user,expense_values,users=None,month=''):
+def net_profit_report(records,expense_values,month='',expenses_unavailable=False):
+    buckets=defaultdict(lambda:dict(revenue=Decimal('0'),cost=Decimal('0'),expenses=Decimal('0'),incomplete=0,invalid_expenses=0))
+    for row in records:
+        key=month_key(row)
+        if (month and key!=month) or str(row.get('current_status','')).strip().casefold()=='cancelled':continue
+        bucket=buckets[key]
+        freight,others,cost=money(row.get('freight_amount')),money(row.get('others_amount'),True),money(row.get('booking_amount'))
+        if None in (freight,others,cost):bucket['incomplete']+=1;continue
+        bucket['revenue']+=freight+others;bucket['cost']+=cost
+    expense=expense_data(expense_values,{'role':'admin'},records,month,operating_only=True)
+    schema_unknown=bool(expense_values) and (len(expense)<6 or expense[5] is None)
+    if len(expense)>4:
+        for key,category,count,total,missing in expense[2]:
+            buckets[key]['expenses']+=money(total) or Decimal('0')
+            buckets[key]['invalid_expenses']+=missing
+    rows=[]
+    totals=dict(revenue=Decimal('0'),cost=Decimal('0'),expenses=Decimal('0'),incomplete=0,invalid_expenses=0)
+    for key,bucket in sorted(buckets.items(),reverse=True):
+        for field in totals:totals[field]+=bucket[field]
+        gross=bucket['revenue']-bucket['cost'] if not bucket['incomplete'] else None
+        expenses=bucket['expenses'] if not (bucket['invalid_expenses'] or schema_unknown or expenses_unavailable) else None
+        net=gross-expenses if gross is not None and expenses is not None else None
+        rows.append([key,num(bucket['revenue']),num(bucket['cost']),num(gross),num(expenses),num(net),num(net/bucket['revenue']*100) if net is not None and bucket['revenue'] else None,bucket['incomplete'],bucket['invalid_expenses']])
+    gross=totals['revenue']-totals['cost'] if not totals['incomplete'] else None
+    expenses=totals['expenses'] if not (totals['invalid_expenses'] or schema_unknown or expenses_unavailable) else None
+    net=gross-expenses if gross is not None and expenses is not None else None
+    note=('Company-wide active LRs: Freight + Others minus Booking Amount minus recorded operating expenses. Revenue uses LR Date; expenses use expense date. GST is excluded from revenue; expenses use amounts as entered. '
+          'Expenses are treated as additional costs unless an optional Included in Booking column is Yes, which excludes them from this deduction. Verify this classification to avoid double counting. Cancelled LR revenue and booking are excluded. Undated entries are grouped separately; unknown amounts leave net profit unavailable.')
+    if schema_unknown or expenses_unavailable:note+=' Expenses could not be read reliably; net profit is unavailable.'
+    result=report('net-profit','Monthly Net Profit / Loss',['Month','Revenue (INR)','Booking cost (INR)','Gross profit/loss (INR)','Operating expenses (INR)','Net profit/loss (INR)','Net margin (%)','Incomplete LRs','Invalid expense amounts'],rows,note,list(range(1,9)))
+    result['summary']=dict(revenue=num(totals['revenue']),cost=num(totals['cost']),gross=num(gross),expenses=num(expenses),net=num(net),incomplete=totals['incomplete'],invalid_expenses=totals['invalid_expenses'])
+    result['months']=sorted({month_key(r) for r in records}|set(expense[4] if len(expense)>4 else []),reverse=True)
+    return result
+
+
+def build_reports(records,user,expense_values,users=None,month='',expenses_unavailable=False):
     selected=[r for r in records if not month or month_key(r)==month]
     months={month_key(r) for r in records}
     complete=[];missing=0;cancelled=0;monthly=defaultdict(lambda:[0,Decimal('0'),Decimal('0')])
@@ -123,6 +160,8 @@ def build_reports(records,user,expense_values,users=None,month=''):
     reports += [report('expenses','Expense register',headers,items,expense_note,[expense[5]] if len(expense)>5 and expense[5] is not None else []),
                 report('expense-summary','Expenses by month and category / description',['Expense month','Category / description','Entries','Recorded amount (INR)','Missing/invalid amounts'],grouped,expense_note,[2,3,4])]
     if user['role']=='admin':
+        net=net_profit_report(records,expense_values,month,expenses_unavailable)
+        reports.insert(0,net);months.update(net['months'])
         access=[]
         for account in users or []:
             assigned=sum(user_can_access_lr(account,r['lr_number']) for r in selected) if account.get('active') else 0
