@@ -14,6 +14,8 @@ from google.oauth2.credentials import Credentials
 from google.oauth2 import service_account
 from googleapiclient.discovery import build
 from vercel import blob
+from api import drive_store as drive
+from starlette.concurrency import run_in_threadpool
 from api.invoice import build_invoice
 from api.payment_routes import router as payment_router
 from api.transporter_accounts import router as transporter_accounts_router
@@ -574,6 +576,12 @@ async def list_lrs(request: Request, include_payments: bool = False):
             "can_create": user["role"] in {"admin", "editor"} and (user["role"] == "admin" or next_assigned_lr(user, [], entry_today()[:4]) is not None),
             "lr_access": {"from": user.get("lr_from", ""), "to": user.get("lr_to", ""), "unrestricted": user["role"] == "admin"},
         }
+        if os.getenv("LR_DRIVE_ARCHIVE") == "1" and os.getenv("LR_DRIVE_OAUTH_JSON"):
+            for record in records:
+                for field in drive.FIELDS:
+                    source = record[field]
+                    if re.fullmatch(r"https://[A-Za-z0-9-]+[.]public[.]blob[.]vercel-storage[.]com/.+", source):
+                        record[field+"_preview"] = drive.PREFIX + drive.key(record["lr_number"], source)
         if include_payments:
             try:
                 saved=invoice_payments.read_sheet(service,spreadsheet_id)
@@ -1095,6 +1103,14 @@ async def upload_lr_image(
         lr_slug = re.sub(r"[^A-Za-z0-9._-]+", "_", lr_number.strip()) or "lr"
         filename = Path(image.filename or "image").name
         filename = re.sub(r"[^A-Za-z0-9._-]+", "_", filename) or "image"
+        if os.getenv("LR_DRIVE_UPLOADS") == "1":
+            token = drive.key(lr_number, uuid.uuid4().hex)
+            try:
+                await run_in_threadpool(lambda: drive.save(drive.service(), lr_number, token,
+                                                          filename, content, image.content_type))
+            except Exception:
+                return JSONResponse({"detail":"Private Drive upload failed. Retry before saving."}, status_code=502)
+            return {"status":"success", "url":drive.PREFIX + token, "pathname":filename}
         uploaded = await blob.put_blob(
             f"{'received-copies' if received_copy else 'lr-images'}/{lr_slug}/{uuid.uuid4().hex}-{filename}",
             content,
@@ -1112,3 +1128,44 @@ app.include_router(payment_router(lambda request: get_current_user(request), lis
 app.include_router(tracking.router(lambda request: get_current_user(request), lambda: get_sheets_service()))
 app.include_router(transporter_accounts_router(lambda request: get_current_user(request), list_lrs,
                                                lambda: get_sheets_service()))
+
+
+@app.get("/api/lr-file/{token}")
+async def private_attachment(request: Request, token: str):
+    if not re.fullmatch("[a-f0-9]{64}", token):
+        raise HTTPException(404)
+    ledger = await list_lrs(request)
+    for row in ledger["records"]:
+        for field in drive.FIELDS:
+            source = row.get(field, "")
+            lr = row["lr_number"]
+            if source != drive.PREFIX + token:
+                if not (os.getenv("LR_DRIVE_ARCHIVE") == "1" and source.startswith("https://")
+                        and drive.key(lr, source) == token):
+                    continue
+            try:
+                data, mime = await run_in_threadpool(lambda: drive.read(drive.service(), lr, source))
+            except Exception:
+                raise HTTPException(502, "Private file unavailable")
+            return Response(data, media_type=mime, headers={"X-Content-Type-Options":"nosniff",
+                            "Content-Security-Policy":"sandbox", "Content-Disposition":"inline"})
+    raise HTTPException(404)
+
+
+@app.get("/api/admin/drive-check")
+async def drive_check(request: Request):
+    user = get_current_user(request)
+    if not user:
+        raise HTTPException(401)
+    if user["role"] != "admin":
+        raise HTTPException(403)
+    state = "missing"
+    if os.getenv("LR_DRIVE_OAUTH_JSON"):
+        try:
+            await run_in_threadpool(drive.service)
+            state = "verified"
+        except Exception:
+            # Provider errors can contain sensitive metadata.
+            state = "failed"
+    return {"connection": state, "uploads": os.getenv("LR_DRIVE_UPLOADS") == "1",
+            "archive": os.getenv("LR_DRIVE_ARCHIVE") == "1"}

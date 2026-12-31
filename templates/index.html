@@ -248,6 +248,36 @@
     {% if role == 'admin' and gps_tracking_enabled %}<button type="button" data-module="tracking" onclick="openModule('tracking')">GPS Tracking</button>{% endif %}
   </nav>
 
+  {% if role == 'admin' %}
+  <details class="mx-auto w-full max-w-7xl px-4 pt-3 text-sm text-slate-700">
+    <summary class="cursor-pointer font-semibold">Drive connection</summary>
+    <div class="mt-2 rounded-xl border bg-white p-4">
+      <p>Check the BLR account without opening or uploading files.</p>
+      <button type="button" id="checkDrive" class="my-2 rounded-lg bg-slate-800 px-4 py-2 text-white">Check connection</button>
+      <p role="status" id="driveResult"></p>
+    </div>
+  </details>
+  <script>
+    document.getElementById('checkDrive').addEventListener('click', async function () {
+      const result = document.getElementById('driveResult');
+      this.disabled = true;
+      result.textContent = 'Checking…';
+      try {
+        const response = await fetch('/api/admin/drive-check', {cache: 'no-store'});
+        if (!response.ok) throw new Error();
+        const data = await response.json();
+        const states = {missing: 'Drive credentials are not configured.', verified: 'BLR account verified.',
+                        failed: 'Could not verify the BLR account. Check configuration and consent.'};
+        result.textContent = states[data.connection] + ' Drive uploads ' + (data.uploads ? 'enabled' : 'disabled')
+          + ' · Archive previews ' + (data.archive ? 'enabled' : 'disabled');
+      } catch {
+        result.textContent = 'Check unavailable. Confirm your admin session and retry.';
+      } finally {
+        this.disabled = false;
+      }
+    });
+  </script>
+  {% endif %}
   <!-- MAIN CONTENT -->
   <main class="max-w-7xl w-full mx-auto px-4 sm:px-6 py-8 flex-1">
 
@@ -1568,6 +1598,8 @@
     function lrImageLink(imageUrl, label = "Open image") {
       if (!imageUrl) return "—";
       try {
+        if (/^[/]api[/]lr-file[/][a-f0-9]{64}$/.test(imageUrl))
+          return `<a href="${imageUrl}" target="_blank" rel="noopener noreferrer" class="text-amber-700 underline">${label}</a>`;
         const url = new URL(imageUrl);
         if (url.protocol !== "https:" || !url.hostname.endsWith(".public.blob.vercel-storage.com")) return "—";
         const safeUrl = url.href.replace(/&/g, "&amp;").replace(/\"/g, "&quot;");
@@ -2013,10 +2045,10 @@
             <td class="px-4 py-3 text-xs whitespace-nowrap">${r.sla_status || "—"}</td>
             <td class="px-4 py-3 font-medium whitespace-nowrap">${r.balance_amount ?? "—"}</td>
             <td class="px-4 py-3 font-medium whitespace-nowrap">${r.others_amount === "" || r.others_amount == null ? "—" : r.others_amount}</td>
-            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.lr_image)}</td>
-            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.rc_book_image)}</td>
-            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.pan_card_image)}</td>
-            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.received_copy, "Open copy")}</td>
+            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.lr_image_preview || r.lr_image)}</td>
+            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.rc_book_image_preview || r.rc_book_image)}</td>
+            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.pan_card_image_preview || r.pan_card_image)}</td>
+            <td class="px-4 py-3 text-xs whitespace-nowrap">${lrImageLink(r.received_copy_preview || r.received_copy, "Open copy")}</td>
             ${canEdit ? `
             <td class="px-4 py-3 whitespace-nowrap">
               <button type="button" data-edit-row="${Number(r.row_num)}" aria-expanded="false" aria-controls="inlineEditor" onclick="editRecordByRow(${Number(r.row_num)})" class="px-2.5 py-1 rounded-md bg-slate-100 hover:bg-amber-100 text-slate-800 hover:text-amber-900 text-xs font-semibold transition">
